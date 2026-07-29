@@ -426,13 +426,16 @@ default **Combat** mapping is designed for Jade Plus's three buttons:
 The three-button chord is detected only while Doom is running; it does not
 change ordinary Jade navigation. Holding just left and right has no Doom
 action, avoiding the old accidental menu opening. The game panel calls this
-gesture `3H:MENU`, and the menu is headed **3-button controls**. It lists
-**Turn / strafe**, **Move (forward/back)**, one-shot **Use door / switch** and
-**Show/hide automap** actions, and **Exit & reset Doom**. Choosing
-**Move (forward/back)** makes the two side buttons move forward and backward;
-choose **Turn / strafe** to restore the default taps and double-taps. Exit is
-available only there and starts a fresh E1M1 game on the next launch. Sound and
-music are intentionally disabled in this first version.
+gesture `3H:MENU`. Its native **Doom controls** menu has a dedicated
+**Three-button guide** entry: tap left/right to turn, double-tap a side to
+strafe, use the centre button to fire, and hold all three buttons for the
+menu. The same page offers **Turn / strafe** and **Move (forward/back)**;
+**More actions** contains one-shot Use-door/switch and automap actions plus
+**Exit & reset Doom**. Choosing **Move (forward/back)** makes the two side
+buttons move forward and backward; choose **Turn / strafe** to restore the
+default taps and double-taps. Exit is available only there and starts a fresh
+E1M1 game on the next launch. Sound and music are intentionally disabled in
+this first version.
 
 No Doom game data is included. Before building, create a local single-level
 asset from a Doom 1 IWAD you are entitled to use:

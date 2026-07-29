@@ -58,9 +58,10 @@ development display.
 | Two quick presses on the same side | Strafe left/right |
 | Centre/front button | Fire |
 | Hold left + centre + right for 500 ms, then release | Open control menu |
-| **3-button controls** menu: Turn / strafe | Restore the default side-button tap and double-tap mapping |
-| **3-button controls** menu: Move (forward/back) | Left/right buttons become forward/back |
-| **3-button controls** menu | One-shot Use door/switch, Show/hide automap, and Exit & reset Doom |
+| **Doom controls**: Three-button guide | A dedicated device screen that states the four gameplay gestures |
+| **Doom controls**: Turn / strafe | Restore the default side-button tap and double-tap mapping |
+| **Doom controls**: Move (forward/back) | Left/right buttons become forward/back |
+| **Doom controls**: More actions | One-shot Use door/switch, Show/hide automap, and Exit & reset Doom |
 
 Each physical navigation click produces one Doom game-tic of that action. In
 Combat mode, a single side click waits up to 300 ms to distinguish it from a
@@ -70,8 +71,11 @@ GPIOs to recognize the three-button menu chord; no general Jade input gesture
 or normal navigation behavior is changed. The existing left/right chord is
 explicitly ignored by Doom to prevent an accidental menu or fire action. The
 in-game panel labels the deliberate chord `3H:MENU`; it also shows the active
-mapping (`TURN`/`L/R 2X` or `MOVE`/`F/B`), `2X STRF`, and `MID FIRE` so the
-three-button controls are discoverable without leaving the game.
+mapping (`TURN`/`L/R 2X` or `MOVE`/`F/B`), `2X STRF`, and `MID FIRE`. The
+controls menu uses Jade's maximum of four menu items per page: the first page
+includes the dedicated **Three-button guide**, and its **More actions** entry
+opens the second page. This keeps all requested actions available without
+causing Jade's menu-size assertion.
 
 Move is retained as a deliberate menu-selected mode for forward/back travel.
 Centre/fire remains available in either mode. Use-door/switch and automap are

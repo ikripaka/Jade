@@ -55,6 +55,11 @@ typedef enum {
     DOOM_CONTROL_MOVE,
 } doom_control_t;
 
+typedef enum {
+    DOOM_CONTROLS_MAIN,
+    DOOM_CONTROLS_ACTIONS,
+} doom_controls_page_t;
+
 typedef struct {
     int pressed;
     unsigned char key;
@@ -317,57 +322,95 @@ static gui_activity_t* make_doom_activity(void)
     return activity;
 }
 
-static gui_activity_t* make_doom_controls_activity(void)
+static gui_activity_t* make_doom_controls_activity(const doom_controls_page_t page)
 {
-    btn_data_t hdrbtns[] = { { .txt = "=", .font = JADE_SYMBOLS_16x16_FONT, .ev_id = BTN_DOOM_RESUME },
+    btn_data_t hdrbtns[] = { { .txt = "=", .font = JADE_SYMBOLS_16x16_FONT,
+                                  .ev_id = page == DOOM_CONTROLS_MAIN ? BTN_DOOM_RESUME : BTN_DOOM_PREV },
         { .txt = NULL, .font = GUI_DEFAULT_FONT, .ev_id = GUI_BUTTON_EVENT_NONE } };
 
-    // Fire stays on the centre button. These are the infrequent actions that
-    // justify deliberately holding all three physical buttons to open a menu.
-    btn_data_t buttons[] = { { .txt = "Turn / strafe", .font = GUI_DEFAULT_FONT, .ev_id = BTN_DOOM_TURN },
-        { .txt = "Move (forward/back)", .font = GUI_DEFAULT_FONT, .ev_id = BTN_DOOM_MOVE },
-        { .txt = "Use door / switch (once)", .font = GUI_DEFAULT_FONT, .ev_id = BTN_DOOM_USE },
-        { .txt = "Show/hide automap (once)", .font = GUI_DEFAULT_FONT, .ev_id = BTN_DOOM_MAP },
-        { .txt = "Exit & reset Doom", .font = GUI_DEFAULT_FONT, .ev_id = BTN_DOOM_EXIT } };
-    return make_menu_activity("3-button controls", hdrbtns, 2, buttons, 5);
+    // The native Jade menu helper supports no more than four items. Keep the
+    // guide and movement choices together, then place infrequent actions on a
+    // second page so a three-button hold cannot enter an invalid activity.
+    if (page == DOOM_CONTROLS_MAIN) {
+        btn_data_t buttons[] = { { .txt = "Three-button guide", .font = GUI_DEFAULT_FONT, .ev_id = BTN_DOOM_MENU },
+            { .txt = "Turn / strafe", .font = GUI_DEFAULT_FONT, .ev_id = BTN_DOOM_TURN },
+            { .txt = "Move (forward/back)", .font = GUI_DEFAULT_FONT, .ev_id = BTN_DOOM_MOVE },
+            { .txt = "More actions", .font = GUI_DEFAULT_FONT, .ev_id = BTN_DOOM_MORE } };
+        return make_menu_activity("Doom controls", hdrbtns, 2, buttons, 4);
+    }
+
+    btn_data_t buttons[] = { { .txt = "Use door / switch", .font = GUI_DEFAULT_FONT, .ev_id = BTN_DOOM_USE },
+        { .txt = "Show/hide automap", .font = GUI_DEFAULT_FONT, .ev_id = BTN_DOOM_MAP },
+        { .txt = "Exit & reset Doom", .font = GUI_DEFAULT_FONT, .ev_id = BTN_DOOM_EXIT },
+        { .txt = "Back to controls", .font = GUI_DEFAULT_FONT, .ev_id = BTN_DOOM_PREV } };
+    return make_menu_activity("Doom actions", hdrbtns, 2, buttons, 4);
+}
+
+static gui_activity_t* make_doom_controls_guide_activity(void)
+{
+    btn_data_t hdrbtns[] = { { .txt = "=", .font = JADE_SYMBOLS_16x16_FONT, .ev_id = BTN_DOOM_PREV },
+        { .txt = NULL, .font = GUI_DEFAULT_FONT, .ev_id = GUI_BUTTON_EVENT_NONE } };
+    btn_data_t ftrbtns[] = { { .txt = "Back", .font = GUI_DEFAULT_FONT, .ev_id = BTN_DOOM_PREV } };
+    const char* lines[] = {
+        "Tap L/R: turn", "2x L/R: strafe", "Centre: fire", "Hold all 3: menu",
+    };
+    return make_show_message_activity(lines, 4, "Three-button guide", hdrbtns, 2, ftrbtns, 1);
 }
 
 // Returns true only when the player explicitly leaves Doom.
 static bool run_doom_controls(gui_activity_t* game_activity)
 {
-    gui_activity_t* const controls = make_doom_controls_activity();
-    gui_set_current_activity(controls);
+    doom_controls_page_t page = DOOM_CONTROLS_MAIN;
 
-    int32_t event_id = 0;
-    if (!gui_activity_wait_event(controls, GUI_BUTTON_EVENT, ESP_EVENT_ANY_ID, NULL, &event_id, NULL, 0)) {
-        return false;
-    }
+    while (true) {
+        gui_activity_t* const controls = make_doom_controls_activity(page);
+        gui_set_current_activity(controls);
 
-    doom_clear_pending_turn_tap();
-    switch (event_id) {
-    case BTN_DOOM_TURN:
-        s_control = DOOM_CONTROL_COMBAT;
-        break;
-    case BTN_DOOM_MOVE:
-        s_control = DOOM_CONTROL_MOVE;
-        break;
-    case BTN_DOOM_USE:
-        doom_enqueue_key(KEY_USE);
-        break;
-    case BTN_DOOM_MAP:
-        doom_enqueue_key(KEY_TAB);
-        break;
-    case BTN_DOOM_EXIT:
+        int32_t event_id = 0;
+        if (!gui_activity_wait_event(controls, GUI_BUTTON_EVENT, ESP_EVENT_ANY_ID, NULL, &event_id, NULL, 0)) {
+            continue;
+        }
+
+        doom_clear_pending_turn_tap();
+        switch (event_id) {
+        case BTN_DOOM_MENU: {
+            gui_activity_t* const guide = make_doom_controls_guide_activity();
+            gui_set_current_activity(guide);
+            (void)gui_activity_wait_event(guide, GUI_BUTTON_EVENT, ESP_EVENT_ANY_ID, NULL, NULL, NULL, 0);
+            page = DOOM_CONTROLS_MAIN;
+            continue;
+        }
+        case BTN_DOOM_MORE:
+            page = DOOM_CONTROLS_ACTIONS;
+            continue;
+        case BTN_DOOM_PREV:
+            page = DOOM_CONTROLS_MAIN;
+            continue;
+        case BTN_DOOM_TURN:
+            s_control = DOOM_CONTROL_COMBAT;
+            break;
+        case BTN_DOOM_MOVE:
+            s_control = DOOM_CONTROL_MOVE;
+            break;
+        case BTN_DOOM_USE:
+            doom_enqueue_key(KEY_USE);
+            break;
+        case BTN_DOOM_MAP:
+            doom_enqueue_key(KEY_TAB);
+            break;
+        case BTN_DOOM_EXIT:
+            gui_set_current_activity(game_activity);
+            doom_drain_raw_events();
+            return true;
+        case BTN_DOOM_RESUME:
+        default:
+            break;
+        }
+
         gui_set_current_activity(game_activity);
         doom_drain_raw_events();
-        return true;
-    default:
-        break;
+        return false;
     }
-
-    gui_set_current_activity(game_activity);
-    doom_drain_raw_events();
-    return false;
 }
 
 static void doom_handle_game_event(const int32_t event_id, gui_activity_t* game_activity, bool* running)
