@@ -67,6 +67,10 @@ static Picture s_picture;
 static uint16_t* s_jade_frame;
 static QueueHandle_t s_raw_events;
 static QueueHandle_t s_key_events;
+// DoomGeneric's I_GetEvent() drains keys until it sees a key-up. Insert a
+// zero-key result after each key-down, so a Jade click is visible to Doom for
+// one complete game tic rather than down/up cancelling within the same tic.
+static bool s_end_key_poll_after_keydown;
 static bool s_engine_created;
 static volatile bool s_engine_initialising;
 static jmp_buf s_engine_startup_error_jump;
@@ -88,8 +92,8 @@ static void doom_enqueue_key(const unsigned char key)
 
     const doom_key_event_t down = { .pressed = 1, .key = key };
     const doom_key_event_t up = { .pressed = 0, .key = key };
-    // Key presses are intentionally short.  DoomGeneric consumes the down and
-    // up events on successive tics, which makes each Jade click predictable.
+    // Key presses are intentionally short. DG_GetKey() yields after the down
+    // event so its paired up event is processed by the following game tic.
     (void)xQueueSend(s_key_events, &down, 0);
     (void)xQueueSend(s_key_events, &up, 0);
 }
@@ -383,6 +387,11 @@ uint32_t DG_GetTicksMs(void)
 
 int DG_GetKey(int* pressed, unsigned char* key)
 {
+    if (s_end_key_poll_after_keydown) {
+        s_end_key_poll_after_keydown = false;
+        return 0;
+    }
+
     doom_key_event_t event;
     if (!s_key_events || xQueueReceive(s_key_events, &event, 0) != pdTRUE) {
         return 0;
@@ -390,6 +399,9 @@ int DG_GetKey(int* pressed, unsigned char* key)
 
     *pressed = event.pressed;
     *key = event.key;
+    if (event.pressed) {
+        s_end_key_poll_after_keydown = true;
+    }
     return 1;
 }
 

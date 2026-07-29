@@ -59,6 +59,10 @@ development display.
 | Overlay: Strafe | Left/right buttons become strafe left/right |
 | Overlay | Fire, Use, Enter, automap, resume, and exit |
 
+Each physical navigation click produces one Doom game-tic of that action. Use
+repeated left/right inputs to turn, move, or strafe; selecting Fire produces a
+complete trigger press rather than a UI-only action.
+
 ## Memory and flash budget
 
 Jade Plus's standard partition table has two 4,024 KiB OTA application slots.
