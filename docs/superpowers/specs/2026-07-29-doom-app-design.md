@@ -59,8 +59,8 @@ With the reference asset used for the first build:
 
 | Item | Measurement |
 | --- | ---: |
-| Generated E1M1 WAD | 2,079,694 bytes (1.98 MiB) |
-| Final Jade image | 3,748,624 bytes (3.58 MiB) |
+| Generated E1M1 WAD | 2,081,038 bytes (1.98 MiB) |
+| Final Jade image | 3,750,000 bytes (3.58 MiB) |
 | OTA application slot | 4,120,576 bytes (4,024 KiB) |
 
 The image fits with roughly 372 KiB of flash capacity remaining. The generated

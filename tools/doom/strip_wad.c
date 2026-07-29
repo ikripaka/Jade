@@ -90,7 +90,7 @@ static bool is_required_sprite(const char* name)
         "TFOG", "IFOG", "BEXP",
         // E1M1 enemies, corpses, props, pickups, and level decoration.
         "TROO", "POSS", "SPOS", "PLAY", "POL5", "CAND", "CBRA", "COLU", "TRED", "SHOT", "MGUN", "LAUN", "CLIP",
-        "SHEL", "ROCK", "STIM", "MEDI", "ARM1", "BAR1", "BPAK", "AMMO", "SBOX", "BKEY", "BON1", "SOUL", "BON2",
+        "SHEL", "ROCK", "STIM", "MEDI", "ARM1", "ARM2", "BAR1", "BPAK", "AMMO", "SBOX", "BKEY", "BON1", "SOUL", "BON2",
     };
 
     for (size_t i = 0; i < sizeof(needed) / sizeof(needed[0]); ++i) {

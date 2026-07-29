@@ -182,6 +182,7 @@ static void S_StopChannel(int cnum)
     }
 }
 
+
 //
 // Per level startup code.
 // Kills playing sounds at start of level,
@@ -604,6 +605,16 @@ void S_ChangeMusic(int musicnum, int looping)
     char namebuf[9];
     void *handle;
 
+    // Jade's proof-of-concept explicitly starts Doom with -nosound and
+    // -nomusic, and its trimmed local IWAD intentionally contains no music
+    // lumps. DoomGeneric still reached this function while entering E1M1 and
+    // treated the absent D_E1M1 lump as a fatal desktop-process exit. Honor
+    // the command-line switches before resolving a music resource.
+    if (M_CheckParm("-nosound") > 0 || M_CheckParm("-nomusic") > 0)
+    {
+        return;
+    }
+
     // The Doom IWAD file has two versions of the intro music: d_intro
     // and d_introa.  The latter is used for OPL playback.
 
@@ -667,4 +678,3 @@ void S_StopMusic(void)
         mus_playing = NULL;
     }
 }
-

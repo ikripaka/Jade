@@ -6,7 +6,7 @@ IWAD you are entitled to use, make a local Jade asset from it:
 ```sh
 cc -std=c17 -Wall -Wextra -Werror tools/doom/strip_wad.c -o /tmp/jade-strip-wad
 /tmp/jade-strip-wad /path/to/DOOM1.WAD main/doom/doom1_jade.wad
-./tools/switch_to.sh jadev2 --doom
+./tools/switch_to.sh jade_v2 --dev --jtag --doom
 ```
 
 The generated WAD keeps the resources needed for E1M1: required patches,
@@ -34,8 +34,8 @@ shasum -a 256 /path/to/DOOM1.WAD main/doom/doom1_jade.wad
 
 For the development reference IWAD, the input hash was
 `1d7d43be501e67d927e415e0b8f3e29c3bf33075e859721816f652a526cac771` and the
-generated asset was 2,079,694 bytes with SHA-256
-`50115f6f5da653b79169b98b000b88583f3085aa5c0bcc31ae995bdf69df6c85`.
+generated asset was 2,081,038 bytes with SHA-256
+`17df78f1cf33b007d61d188e58843088df5f5ab50eb3a92a8e2b6c03ae86f23c`.
 
 These hashes document the build without distributing the proprietary Doom
 resources. A differently versioned or locally modified IWAD is expected to
