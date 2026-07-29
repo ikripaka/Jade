@@ -1,6 +1,6 @@
 # Doom app for Jade Plus — Design
 
-**Status:** firmware build verified; first device smoke test pending.
+**Status:** firmware build verified; device launch diagnosis in progress.
 
 **Target:** a personal, unlocked Jade Plus development device. This is an
 optional toy application, not an upstream Jade feature and not wallet software.
@@ -24,6 +24,13 @@ rebooted; opening it again resumes that session.
 reference checkout. Jade implements its six `DG_*` callbacks in
 `main/doom/doom_ui.c`, advancing the engine one tick at a time from the normal
 Jade activity loop.
+
+The one-off Doom setup is intentionally different: it runs on a short-lived
+32 KiB PSRAM-backed task, because the regular Jade dashboard task has only a
+12 KiB stack and Doom's WAD/renderer initialization is substantially deeper.
+During this transition the app shows `LOAD / WAIT`; the temporary task prepares
+the first framebuffer but does not access Jade GUI nodes. The dashboard task
+publishes that frame and continues all subsequent game ticks and input.
 
 The source tree ships no IWAD. `tools/doom/strip_wad.c` takes a Doom 1 IWAD the
 owner is entitled to use and makes `main/doom/doom1_jade.wad`, a git-ignored
@@ -72,5 +79,7 @@ the source IWAD or port.
 The source has been built with the pinned `blockstream/jade_builder` ESP-IDF
 container using `jade_v2 --dev --jtag --chess --doom`. The build first exposed
 internal-DRAM overflow, then passed after moving the renderer's persistent
-arrays to PSRAM. The remaining validation is physical: flash an unlocked Jade
-Plus, enter Doom from the Games menu, observe E1M1, and exercise all controls.
+arrays to PSRAM. The Games menu and Chess have been confirmed on an unlocked
+Jade Plus, while the first Doom launch needs a further smoke test after its
+stack-isolated startup revision. The acceptance test remains: enter Doom from
+the Games menu, observe E1M1, then exercise all controls.

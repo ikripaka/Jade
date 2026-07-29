@@ -12,6 +12,7 @@
 #include "../jade_assert.h"
 #include "../ui.h"
 #include "../utils/malloc_ext.h"
+#include "../utils/temporary_stack.h"
 
 #include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
@@ -27,6 +28,12 @@
 #define DOOM_VIEW_WIDTH (CONFIG_DISPLAY_WIDTH - DOOM_PANEL_WIDTH)
 #define DOOM_VIEW_HEIGHT CONFIG_DISPLAY_HEIGHT
 #define DOOM_MIN_TIMEOUT_SECS 900
+// Doom's setup reaches deeply through the WAD, renderer, and game state.
+// The normal Jade dashboard task has a 12 KiB stack, which is deliberately
+// compact.  Initialise the engine on a short-lived PSRAM-backed task instead
+// (the same pattern used by the Chess search), then run steady-state tics on
+// the dashboard task.
+#define DOOM_INIT_STACK (32 * 1024)
 
 #if CONFIG_DISPLAY_WIDTH < 320 || CONFIG_DISPLAY_HEIGHT < 170
 #error "CONFIG_DOOM_APP requires the 320x170 Jade Plus display (or larger libjade/qemu display)."
@@ -56,6 +63,7 @@ static uint16_t* s_jade_frame;
 static QueueHandle_t s_raw_events;
 static QueueHandle_t s_key_events;
 static bool s_engine_created;
+static volatile bool s_engine_initialising;
 static doom_control_t s_control = DOOM_CONTROL_TURN;
 
 // `idf_component_register(EMBED_FILES ...)` creates these symbols when a
@@ -113,6 +121,13 @@ static void doom_update_control_panel(void)
         break;
     }
     gui_update_text(s_nodes.help, "F:CTL");
+}
+
+static void doom_show_loading_panel(void)
+{
+    gui_update_text(s_nodes.mode, "LOAD");
+    gui_update_text(s_nodes.action, "WAIT");
+    gui_update_text(s_nodes.help, "DOOM");
 }
 
 static gui_activity_t* make_doom_activity(void)
@@ -336,7 +351,11 @@ void DG_DrawFrame(void)
         }
     }
 
-    gui_update_picture(s_nodes.board, &s_picture, false);
+    // Engine setup executes on a temporary task.  Do not touch Jade GUI nodes
+    // from that task; the first dashboard tic publishes the prepared frame.
+    if (!s_engine_initialising) {
+        gui_update_picture(s_nodes.board, &s_picture, false);
+    }
 }
 
 void DG_SleepMs(uint32_t ms)
@@ -382,6 +401,36 @@ static void doom_show_missing_iwad(void)
     gui_activity_wait_event(activity, GUI_BUTTON_EVENT, BTN_SETTINGS_GAMES_EXIT, NULL, NULL, NULL, 0);
 }
 
+#ifdef DOOM_JADE_HAS_IWAD
+static bool doom_initialise_engine(void* ctx)
+{
+    (void)ctx;
+
+    doomgeneric_jade_set_iwad(doom_iwad_start, (size_t)(doom_iwad_end - doom_iwad_start));
+    static char arg0[] = "doom";
+    static char arg1[] = "-iwad";
+    static char arg2[] = "doom1.wad";
+    static char arg3[] = "-warp";
+    static char arg4[] = "1";
+    static char arg5[] = "1";
+    static char arg6[] = "-skill";
+    static char arg7[] = "2";
+    static char arg8[] = "-mb";
+    static char arg9[] = "4";
+    static char arg10[] = "-gfxmode";
+    static char arg11[] = "rgb565";
+    static char arg12[] = "-nosound";
+    static char arg13[] = "-nomusic";
+    // DoomGeneric stores this array in its global command-line state, so it
+    // must outlive the short-lived initialisation task as well as its strings.
+    static char* argv[] = { arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10, arg11, arg12,
+        arg13 };
+
+    doomgeneric_Create((int)(sizeof(argv) / sizeof(argv[0])), argv);
+    return DG_ScreenBuffer != NULL;
+}
+#endif
+
 void doom_ui_run(void)
 {
     gui_activity_t* const previous = gui_current_activity();
@@ -399,33 +448,27 @@ void doom_ui_run(void)
     gui_activity_t* const game_activity = make_doom_activity();
     gui_activity_register_event(game_activity, GUI_EVENT, ESP_EVENT_ANY_ID, doom_gui_event_handler, NULL);
     gui_set_current_activity(game_activity);
-    doom_update_control_panel();
+    doom_show_loading_panel();
     gui_update_picture(s_nodes.board, &s_picture, false);
 
     idletimer_set_min_timeout_secs(DOOM_MIN_TIMEOUT_SECS);
 
     if (!s_engine_created) {
-        doomgeneric_jade_set_iwad(doom_iwad_start, (size_t)(doom_iwad_end - doom_iwad_start));
-        static char arg0[] = "doom";
-        static char arg1[] = "-iwad";
-        static char arg2[] = "doom1.wad";
-        static char arg3[] = "-warp";
-        static char arg4[] = "1";
-        static char arg5[] = "1";
-        static char arg6[] = "-skill";
-        static char arg7[] = "2";
-        static char arg8[] = "-mb";
-        static char arg9[] = "4";
-        static char arg10[] = "-gfxmode";
-        static char arg11[] = "rgb565";
-        static char arg12[] = "-nosound";
-        static char arg13[] = "-nomusic";
-        char* argv[] = { arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10, arg11, arg12,
-            arg13 };
-
-        doomgeneric_Create((int)(sizeof(argv) / sizeof(argv[0])), argv);
+        s_engine_initialising = true;
+        const bool initialised = run_in_temporary_task(DOOM_INIT_STACK, doom_initialise_engine, NULL);
+        s_engine_initialising = false;
+        if (!initialised) {
+            gui_update_text(s_nodes.mode, "ERROR");
+            gui_update_text(s_nodes.action, "REBOOT");
+            gui_update_text(s_nodes.help, "DOOM");
+            idletimer_set_min_timeout_secs(0);
+            return;
+        }
         s_engine_created = true;
     }
+
+    doom_update_control_panel();
+    gui_update_picture(s_nodes.board, &s_picture, false);
 
     bool running = true;
     while (running) {
