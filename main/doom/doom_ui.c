@@ -256,14 +256,14 @@ static void doom_update_control_panel(void)
     switch (s_control) {
     case DOOM_CONTROL_COMBAT:
         gui_update_text(s_nodes.mode, "TURN");
-        gui_update_text(s_nodes.action, "L/R+2X");
+        gui_update_text(s_nodes.action, "L/R 2X");
         break;
     case DOOM_CONTROL_MOVE:
         gui_update_text(s_nodes.mode, "MOVE");
         gui_update_text(s_nodes.action, "F/B");
         break;
     }
-    gui_update_text(s_nodes.help, "3H:CTL");
+    gui_update_text(s_nodes.help, "3H:MENU");
 }
 
 static void doom_show_loading_panel(void)
@@ -294,23 +294,23 @@ static gui_activity_t* make_doom_activity(void)
     gui_set_parent(s_nodes.mode, line);
 
     gui_make_fill(&line, TFT_BLACK, FILL_PLAIN, panel);
-    gui_make_text_font(&s_nodes.action, "L/R", TFT_LIGHTGREY, SMALL_FONT);
+    gui_make_text_font(&s_nodes.action, "L/R 2X", TFT_LIGHTGREY, SMALL_FONT);
     gui_set_align(s_nodes.action, GUI_ALIGN_CENTER, GUI_ALIGN_MIDDLE);
     gui_set_parent(s_nodes.action, line);
 
     gui_view_node_t* text;
     gui_make_fill(&line, TFT_BLACK, FILL_PLAIN, panel);
-    gui_make_text_font(&text, "CLICK", TFT_WHITE, SMALL_FONT);
+    gui_make_text_font(&text, "2X STRF", TFT_WHITE, SMALL_FONT);
     gui_set_align(text, GUI_ALIGN_CENTER, GUI_ALIGN_MIDDLE);
     gui_set_parent(text, line);
 
     gui_make_fill(&line, TFT_BLACK, FILL_PLAIN, panel);
-    gui_make_text_font(&text, "FIRE", TFT_WHITE, SMALL_FONT);
+    gui_make_text_font(&text, "MID FIRE", TFT_WHITE, SMALL_FONT);
     gui_set_align(text, GUI_ALIGN_CENTER, GUI_ALIGN_MIDDLE);
     gui_set_parent(text, line);
 
     gui_make_fill(&line, TFT_BLACK, FILL_PLAIN, panel);
-    gui_make_text_font(&s_nodes.help, "3H:CTL", TFT_LIGHTGREY, SMALL_FONT);
+    gui_make_text_font(&s_nodes.help, "3H:MENU", TFT_LIGHTGREY, SMALL_FONT);
     gui_set_align(s_nodes.help, GUI_ALIGN_CENTER, GUI_ALIGN_MIDDLE);
     gui_set_parent(s_nodes.help, line);
 
@@ -324,12 +324,12 @@ static gui_activity_t* make_doom_controls_activity(void)
 
     // Fire stays on the centre button. These are the infrequent actions that
     // justify deliberately holding all three physical buttons to open a menu.
-    btn_data_t buttons[] = { { .txt = "Combat controls", .font = GUI_DEFAULT_FONT, .ev_id = BTN_DOOM_TURN },
+    btn_data_t buttons[] = { { .txt = "Turn / strafe", .font = GUI_DEFAULT_FONT, .ev_id = BTN_DOOM_TURN },
         { .txt = "Move (forward/back)", .font = GUI_DEFAULT_FONT, .ev_id = BTN_DOOM_MOVE },
-        { .txt = "Use door / switch", .font = GUI_DEFAULT_FONT, .ev_id = BTN_DOOM_USE },
-        { .txt = "Toggle automap", .font = GUI_DEFAULT_FONT, .ev_id = BTN_DOOM_MAP },
-        { .txt = "Exit Doom", .font = GUI_DEFAULT_FONT, .ev_id = BTN_DOOM_EXIT } };
-    return make_menu_activity("Doom controls", hdrbtns, 2, buttons, 5);
+        { .txt = "Use door / switch (once)", .font = GUI_DEFAULT_FONT, .ev_id = BTN_DOOM_USE },
+        { .txt = "Show/hide automap (once)", .font = GUI_DEFAULT_FONT, .ev_id = BTN_DOOM_MAP },
+        { .txt = "Exit & reset Doom", .font = GUI_DEFAULT_FONT, .ev_id = BTN_DOOM_EXIT } };
+    return make_menu_activity("3-button controls", hdrbtns, 2, buttons, 5);
 }
 
 // Returns true only when the player explicitly leaves Doom.
