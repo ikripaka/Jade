@@ -51,6 +51,10 @@
 #include "w_wad.h"
 #include "z_zone.h"
 
+#ifdef DOOMGENERIC_JADE
+#include "doomgeneric.h"
+#endif
+
 #ifdef __MACOSX__
 #include <CoreFoundation/CFUserNotification.h>
 #endif
@@ -389,6 +393,14 @@ void I_Error (char *error, ...)
     M_vsnprintf(msgbuf, sizeof(msgbuf), error, argptr);
     va_end(argptr);
 
+#ifdef DOOMGENERIC_JADE
+    // Jade's platform adapter catches a startup failure and returns to its
+    // normal UI. Calling exit() below becomes the firmware-wide abort wrapper
+    // on ESP-IDF, which hides this useful Doom error behind "WRAPPED:0".
+    DG_FatalError(msgbuf);
+    return;
+#endif
+
     // Shutdown. Here might be other errors.
 
     entry = exit_funcs;
@@ -575,4 +587,3 @@ boolean I_GetMemoryValue(unsigned int offset, void *value, int size)
 
     return false;
 }
-

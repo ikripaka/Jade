@@ -26,11 +26,16 @@ reference checkout. Jade implements its six `DG_*` callbacks in
 Jade activity loop.
 
 The one-off Doom setup is intentionally different: it runs on a short-lived
-32 KiB PSRAM-backed task, because the regular Jade dashboard task has only a
+96 KiB PSRAM-backed task, because the regular Jade dashboard task has only a
 12 KiB stack and Doom's WAD/renderer initialization is substantially deeper.
 During this transition the app shows `LOAD / WAIT`; the temporary task prepares
 the first framebuffer but does not access Jade GUI nodes. The dashboard task
 publishes that frame and continues all subsequent game ticks and input.
+
+During that startup window, DoomGeneric's fatal handler unwinds back to the
+temporary task and Jade displays its original error text. This is deliberately
+limited to initialization: a desktop-style `exit()` would otherwise invoke
+Jade's global abort wrapper and hide the real error as `WRAPPED:0`.
 
 The source tree ships no IWAD. `tools/doom/strip_wad.c` takes a Doom 1 IWAD the
 owner is entitled to use and makes `main/doom/doom1_jade.wad`, a git-ignored

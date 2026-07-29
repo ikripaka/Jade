@@ -19,6 +19,7 @@
 #include <freertos/queue.h>
 #include <freertos/task.h>
 
+#include <setjmp.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -33,7 +34,11 @@
 // compact.  Initialise the engine on a short-lived PSRAM-backed task instead
 // (the same pattern used by the Chess search), then run steady-state tics on
 // the dashboard task.
-#define DOOM_INIT_STACK (32 * 1024)
+// Doom's initial setup can traverse more deeply than a normal game tic. Keep
+// a generous PSRAM stack here so the FreeRTOS stack-canary never turns that
+// recoverable startup work into a firmware-wide abort.
+#define DOOM_INIT_STACK (96 * 1024)
+#define DOOM_STARTUP_ERROR_LEN 120
 
 #if CONFIG_DISPLAY_WIDTH < 320 || CONFIG_DISPLAY_HEIGHT < 170
 #error "CONFIG_DOOM_APP requires the 320x170 Jade Plus display (or larger libjade/qemu display)."
@@ -64,6 +69,9 @@ static QueueHandle_t s_raw_events;
 static QueueHandle_t s_key_events;
 static bool s_engine_created;
 static volatile bool s_engine_initialising;
+static jmp_buf s_engine_startup_error_jump;
+static volatile bool s_engine_startup_error_jump_active;
+static char s_engine_startup_error[DOOM_STARTUP_ERROR_LEN];
 static doom_control_t s_control = DOOM_CONTROL_TURN;
 
 // `idf_component_register(EMBED_FILES ...)` creates these symbols when a
@@ -390,6 +398,22 @@ void DG_SetWindowTitle(const char* title)
     (void)title;
 }
 
+void DG_FatalError(const char* message)
+{
+    const char* const fallback = "Doom engine aborted";
+    strncpy(s_engine_startup_error, message ? message : fallback, sizeof(s_engine_startup_error) - 1);
+    s_engine_startup_error[sizeof(s_engine_startup_error) - 1] = '\0';
+
+    // `I_Error()` is noreturn in the desktop port. During the one-time engine
+    // setup we can safely unwind to its task entry and present the actual
+    // message in Jade. There is no corresponding safe recovery point during a
+    // running game, so preserve the firmware's normal fatal behaviour there.
+    if (s_engine_startup_error_jump_active) {
+        longjmp(s_engine_startup_error_jump, 1);
+    }
+    abort();
+}
+
 static void doom_show_missing_iwad(void)
 {
     btn_data_t hdrbtns[] = { { .txt = "=", .font = JADE_SYMBOLS_16x16_FONT, .ev_id = BTN_SETTINGS_GAMES_EXIT },
@@ -401,10 +425,23 @@ static void doom_show_missing_iwad(void)
     gui_activity_wait_event(activity, GUI_BUTTON_EVENT, BTN_SETTINGS_GAMES_EXIT, NULL, NULL, NULL, 0);
 }
 
+static void doom_show_startup_error(void)
+{
+    const char* const error = s_engine_startup_error[0] ? s_engine_startup_error : "No error detail received";
+    await_error_2("Doom startup failed", error);
+}
+
 #ifdef DOOM_JADE_HAS_IWAD
 static bool doom_initialise_engine(void* ctx)
 {
     (void)ctx;
+
+    s_engine_startup_error[0] = '\0';
+    s_engine_startup_error_jump_active = true;
+    if (setjmp(s_engine_startup_error_jump) != 0) {
+        s_engine_startup_error_jump_active = false;
+        return false;
+    }
 
     doomgeneric_jade_set_iwad(doom_iwad_start, (size_t)(doom_iwad_end - doom_iwad_start));
     static char arg0[] = "doom";
@@ -427,6 +464,7 @@ static bool doom_initialise_engine(void* ctx)
         arg13 };
 
     doomgeneric_Create((int)(sizeof(argv) / sizeof(argv[0])), argv);
+    s_engine_startup_error_jump_active = false;
     return DG_ScreenBuffer != NULL;
 }
 #endif
@@ -458,10 +496,12 @@ void doom_ui_run(void)
         const bool initialised = run_in_temporary_task(DOOM_INIT_STACK, doom_initialise_engine, NULL);
         s_engine_initialising = false;
         if (!initialised) {
-            gui_update_text(s_nodes.mode, "ERROR");
-            gui_update_text(s_nodes.action, "REBOOT");
-            gui_update_text(s_nodes.help, "DOOM");
+            gui_clear_picture(s_nodes.board);
             idletimer_set_min_timeout_secs(0);
+            doom_show_startup_error();
+            if (previous) {
+                gui_set_current_activity(previous);
+            }
             return;
         }
         s_engine_created = true;
