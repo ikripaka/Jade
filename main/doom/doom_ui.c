@@ -32,8 +32,7 @@
 #define DOOM_VIEW_WIDTH (CONFIG_DISPLAY_WIDTH - DOOM_PANEL_WIDTH)
 #define DOOM_VIEW_HEIGHT CONFIG_DISPLAY_HEIGHT
 #define DOOM_MIN_TIMEOUT_SECS 900
-#define DOOM_DOUBLE_CLICK_WINDOW_US (300 * 1000)
-#define DOOM_MENU_HOLD_WINDOW_US (500 * 1000)
+#define DOOM_MENU_HOLD_WINDOW_US (150 * 1000)
 #define DOOM_MENU_RELEASE_SETTLE_US (100 * 1000)
 // Doom's setup reaches deeply through the WAD, renderer, and game state.
 // The normal Jade dashboard task has a 12 KiB stack, which is deliberately
@@ -65,12 +64,6 @@ typedef struct {
     unsigned char key;
 } doom_key_event_t;
 
-typedef enum {
-    DOOM_TURN_TAP_NONE,
-    DOOM_TURN_TAP_LEFT,
-    DOOM_TURN_TAP_RIGHT,
-} doom_turn_tap_t;
-
 typedef struct {
     gui_view_node_t* board;
     gui_view_node_t* mode;
@@ -93,8 +86,6 @@ static jmp_buf s_engine_startup_error_jump;
 static volatile bool s_engine_startup_error_jump_active;
 static char s_engine_startup_error[DOOM_STARTUP_ERROR_LEN];
 static doom_control_t s_control = DOOM_CONTROL_COMBAT;
-static doom_turn_tap_t s_pending_turn_tap;
-static int64_t s_pending_turn_tap_time_us;
 static bool s_side_chord_seen;
 static bool s_menu_chord_held;
 static int64_t s_menu_chord_start_us;
@@ -121,53 +112,6 @@ static void doom_enqueue_key(const unsigned char key)
     (void)xQueueSend(s_key_events, &up, 0);
 }
 
-static void doom_clear_pending_turn_tap(void)
-{
-    s_pending_turn_tap = DOOM_TURN_TAP_NONE;
-    s_pending_turn_tap_time_us = 0;
-}
-
-static void doom_send_pending_turn_tap(void)
-{
-    if (s_pending_turn_tap == DOOM_TURN_TAP_LEFT) {
-        doom_enqueue_key(KEY_LEFTARROW);
-    } else if (s_pending_turn_tap == DOOM_TURN_TAP_RIGHT) {
-        doom_enqueue_key(KEY_RIGHTARROW);
-    }
-    doom_clear_pending_turn_tap();
-}
-
-// Combat controls use a single side tap to turn and two quick taps on that
-// same side to strafe. Delay the single-turn event until the double-click
-// window expires.
-static void doom_handle_combat_tap(const doom_turn_tap_t tap)
-{
-    const int64_t now_us = esp_timer_get_time();
-
-    if (s_pending_turn_tap != DOOM_TURN_TAP_NONE) {
-        if (s_pending_turn_tap == tap && now_us - s_pending_turn_tap_time_us <= DOOM_DOUBLE_CLICK_WINDOW_US) {
-            doom_clear_pending_turn_tap();
-            doom_enqueue_key(tap == DOOM_TURN_TAP_LEFT ? KEY_STRAFE_L : KEY_STRAFE_R);
-            return;
-        }
-
-        // A different direction (or a late second press) completes the first
-        // click as a turn and starts a fresh click for this direction.
-        doom_send_pending_turn_tap();
-    }
-
-    s_pending_turn_tap = tap;
-    s_pending_turn_tap_time_us = now_us;
-}
-
-static void doom_flush_pending_turn_tap(void)
-{
-    if (s_pending_turn_tap != DOOM_TURN_TAP_NONE
-        && esp_timer_get_time() - s_pending_turn_tap_time_us > DOOM_DOUBLE_CLICK_WINDOW_US) {
-        doom_send_pending_turn_tap();
-    }
-}
-
 // Jade Plus's normal GUI exposes only click events. Poll its three button GPIOs
 // while Doom is running so this game alone can reserve a deliberate all-three
 // hold for its control menu. The global Jade navigation gestures stay intact.
@@ -181,7 +125,8 @@ static bool doom_poll_menu_chord(void)
     const int64_t now_us = esp_timer_get_time();
 
     // The stock navigation input turns a left/right chord into a front click
-    // when released. Remember it so Doom can ignore that accidental action.
+    // when released. Doom reuses that chord for a forward step instead of
+    // treating it as the centre-button fire action.
     if (left_pressed && right_pressed) {
         s_side_chord_seen = true;
     }
@@ -248,7 +193,6 @@ static void doom_release_ui_buffers(void)
         s_key_events = NULL;
     }
     s_end_key_poll_after_keydown = false;
-    doom_clear_pending_turn_tap();
     s_side_chord_seen = false;
     s_menu_chord_held = false;
     s_menu_chord_start_us = 0;
@@ -261,7 +205,7 @@ static void doom_update_control_panel(void)
     switch (s_control) {
     case DOOM_CONTROL_COMBAT:
         gui_update_text(s_nodes.mode, "TURN");
-        gui_update_text(s_nodes.action, "L/R 2X");
+        gui_update_text(s_nodes.action, "L+R GO");
         break;
     case DOOM_CONTROL_MOVE:
         gui_update_text(s_nodes.mode, "MOVE");
@@ -299,13 +243,13 @@ static gui_activity_t* make_doom_activity(void)
     gui_set_parent(s_nodes.mode, line);
 
     gui_make_fill(&line, TFT_BLACK, FILL_PLAIN, panel);
-    gui_make_text_font(&s_nodes.action, "L/R 2X", TFT_LIGHTGREY, SMALL_FONT);
+    gui_make_text_font(&s_nodes.action, "L+R GO", TFT_LIGHTGREY, SMALL_FONT);
     gui_set_align(s_nodes.action, GUI_ALIGN_CENTER, GUI_ALIGN_MIDDLE);
     gui_set_parent(s_nodes.action, line);
 
     gui_view_node_t* text;
     gui_make_fill(&line, TFT_BLACK, FILL_PLAIN, panel);
-    gui_make_text_font(&text, "2X STRF", TFT_WHITE, SMALL_FONT);
+    gui_make_text_font(&text, "BOTH GO", TFT_WHITE, SMALL_FONT);
     gui_set_align(text, GUI_ALIGN_CENTER, GUI_ALIGN_MIDDLE);
     gui_set_parent(text, line);
 
@@ -333,7 +277,7 @@ static gui_activity_t* make_doom_controls_activity(const doom_controls_page_t pa
     // second page so a three-button hold cannot enter an invalid activity.
     if (page == DOOM_CONTROLS_MAIN) {
         btn_data_t buttons[] = { { .txt = "Three-button guide", .font = GUI_DEFAULT_FONT, .ev_id = BTN_DOOM_MENU },
-            { .txt = "Turn / strafe", .font = GUI_DEFAULT_FONT, .ev_id = BTN_DOOM_TURN },
+            { .txt = "Turn / forward", .font = GUI_DEFAULT_FONT, .ev_id = BTN_DOOM_TURN },
             { .txt = "Move (forward/back)", .font = GUI_DEFAULT_FONT, .ev_id = BTN_DOOM_MOVE },
             { .txt = "More actions", .font = GUI_DEFAULT_FONT, .ev_id = BTN_DOOM_MORE } };
         return make_menu_activity("Doom controls", hdrbtns, 2, buttons, 4);
@@ -352,9 +296,22 @@ static gui_activity_t* make_doom_controls_guide_activity(void)
         { .txt = NULL, .font = GUI_DEFAULT_FONT, .ev_id = GUI_BUTTON_EVENT_NONE } };
     btn_data_t ftrbtns[] = { { .txt = "Back", .font = GUI_DEFAULT_FONT, .ev_id = BTN_DOOM_PREV } };
     const char* lines[] = {
-        "Tap L/R: turn", "2x L/R: strafe", "Centre: fire", "Hold all 3: menu",
+        "Tap L/R: turn", "Tap both: forward", "Centre: fire", "Hold all 3: menu",
     };
     return make_show_message_activity(lines, 4, "Three-button guide", hdrbtns, 2, ftrbtns, 1);
+}
+
+void doom_ui_show_controls(void)
+{
+    gui_activity_t* const previous = gui_current_activity();
+    gui_activity_t* const guide = make_doom_controls_guide_activity();
+    gui_set_current_activity(guide);
+    (void)gui_activity_wait_event(guide, GUI_BUTTON_EVENT, ESP_EVENT_ANY_ID, NULL, NULL, NULL, 0);
+
+    if (previous) {
+        // Return to Settings -> Games and free this transient guide activity.
+        gui_set_current_activity_ex(previous, true);
+    }
 }
 
 // Returns true only when the player explicitly leaves Doom.
@@ -371,7 +328,6 @@ static bool run_doom_controls(gui_activity_t* game_activity)
             continue;
         }
 
-        doom_clear_pending_turn_tap();
         switch (event_id) {
         case BTN_DOOM_MENU: {
             gui_activity_t* const guide = make_doom_controls_guide_activity();
@@ -419,29 +375,31 @@ static void doom_handle_game_event(const int32_t event_id, gui_activity_t* game_
 
     switch (event_id) {
     case GUI_FRONT_CLICK_EVENT:
-        if (s_menu_chord_discarding_clicks || s_side_chord_seen) {
-            s_side_chord_seen = false;
+        if (s_menu_chord_discarding_clicks) {
             break;
         }
-        doom_clear_pending_turn_tap();
+        if (s_side_chord_seen) {
+            s_side_chord_seen = false;
+            doom_enqueue_key(KEY_UPARROW);
+            break;
+        }
         doom_enqueue_key(KEY_FIRE);
         break;
     case GUI_WHEEL_CLICK_EVENT:
-        doom_clear_pending_turn_tap();
         doom_enqueue_key(KEY_FIRE);
         break;
     case GUI_WHEEL_LEFT_EVENT:
         if (s_control == DOOM_CONTROL_MOVE) {
             doom_enqueue_key(KEY_UPARROW);
         } else {
-            doom_handle_combat_tap(DOOM_TURN_TAP_LEFT);
+            doom_enqueue_key(KEY_LEFTARROW);
         }
         break;
     case GUI_WHEEL_RIGHT_EVENT:
         if (s_control == DOOM_CONTROL_MOVE) {
             doom_enqueue_key(KEY_DOWNARROW);
         } else {
-            doom_handle_combat_tap(DOOM_TURN_TAP_RIGHT);
+            doom_enqueue_key(KEY_RIGHTARROW);
         }
         break;
     default:
@@ -662,7 +620,6 @@ void doom_ui_run(void)
         return;
     }
     doom_drain_raw_events();
-    doom_clear_pending_turn_tap();
     s_control = DOOM_CONTROL_COMBAT;
 
     gui_activity_t* const game_activity = make_doom_activity();
@@ -696,7 +653,6 @@ void doom_ui_run(void)
     bool running = true;
     while (running) {
         if (doom_poll_menu_chord()) {
-            doom_clear_pending_turn_tap();
             doom_drain_raw_events();
             s_side_chord_seen = false;
             s_menu_chord_discarding_clicks = false;
@@ -711,7 +667,6 @@ void doom_ui_run(void)
             doom_handle_game_event(event_id, game_activity, &running);
         }
         if (running) {
-            doom_flush_pending_turn_tap();
             doomgeneric_Tick();
         }
     }

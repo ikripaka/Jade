@@ -9,6 +9,9 @@
 // caller when the player exits, like the Chess app.
 void doom_ui_run(void);
 
+// Show the game-local three-button control guide from Settings -> Games.
+void doom_ui_show_controls(void);
+
 #endif // CONFIG_DOOM_APP
 
 #endif /* DOOM_UI_H_ */

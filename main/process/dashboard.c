@@ -2242,6 +2242,10 @@ static void handle_settings(const bool startup_menu)
         case BTN_SETTINGS_DOOM:
             doom_ui_run();
             break;
+
+        case BTN_SETTINGS_DOOM_CONTROLS:
+            doom_ui_show_controls();
+            break;
 #endif
 
         case BTN_SETTINGS_PREFS:

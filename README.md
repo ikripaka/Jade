@@ -419,23 +419,25 @@ default **Combat** mapping is designed for Jade Plus's three buttons:
 | Gesture | Doom action |
 | --- | --- |
 | One left/right tap | Turn left/right |
-| Two quick left/right taps | Strafe left/right |
+| Tap left and right together | Move forward |
 | Centre-button tap | Fire |
-| Hold left + centre + right for 0.5 seconds, then release | Open Doom controls |
+| Hold left + centre + right briefly, then release | Open Doom controls |
 
 The three-button chord is detected only while Doom is running; it does not
 change ordinary Jade navigation. Holding just left and right has no Doom
 action, avoiding the old accidental menu opening. The game panel calls this
-gesture `3H:MENU`. Its native **Doom controls** menu has a dedicated
-**Three-button guide** entry: tap left/right to turn, double-tap a side to
-strafe, use the centre button to fire, and hold all three buttons for the
-menu. The same page offers **Turn / strafe** and **Move (forward/back)**;
+gesture `3H:MENU`. A dedicated **Doom controls** entry is also available at
+`Settings → Games`, so the mapping is accessible without starting the game.
+Both that screen and Doom's own controls menu state the same mapping: tap
+left/right to turn, tap both side buttons together to move forward, use the
+centre button to fire, and hold all three buttons for the menu. The in-game
+menu offers **Turn / forward** and **Move (forward/back)**;
 **More actions** contains one-shot Use-door/switch and automap actions plus
 **Exit & reset Doom**. Choosing **Move (forward/back)** makes the two side
-buttons move forward and backward; choose **Turn / strafe** to restore the
-default taps and double-taps. Exit is available only there and starts a fresh
-E1M1 game on the next launch. Sound and music are intentionally disabled in
-this first version.
+buttons move forward and backward; choose **Turn / forward** to restore the
+default mapping. Exit is available only there and starts a fresh E1M1 game on
+the next launch. Sound and music are intentionally disabled in this first
+version.
 
 No Doom game data is included. Before building, create a local single-level
 asset from a Doom 1 IWAD you are entitled to use:

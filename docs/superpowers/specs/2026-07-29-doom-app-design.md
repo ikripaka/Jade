@@ -55,23 +55,23 @@ development display.
 | Input | Default action |
 | --- | --- |
 | One left/right device-button press | Turn left/right |
-| Two quick presses on the same side | Strafe left/right |
+| Left and right buttons together | Move forward |
 | Centre/front button | Fire |
-| Hold left + centre + right for 500 ms, then release | Open control menu |
-| **Doom controls**: Three-button guide | A dedicated device screen that states the four gameplay gestures |
-| **Doom controls**: Turn / strafe | Restore the default side-button tap and double-tap mapping |
+| Hold left + centre + right for 150 ms, then release | Open control menu |
+| `Settings → Games → Doom controls` | A dedicated device screen that states the four gameplay gestures |
+| **Doom controls**: Turn / forward | Restore the default side-button and side-chord mapping |
 | **Doom controls**: Move (forward/back) | Left/right buttons become forward/back |
 | **Doom controls**: More actions | One-shot Use door/switch, Show/hide automap, and Exit & reset Doom |
 
 Each physical navigation click produces one Doom game-tic of that action. In
-Combat mode, a single side click waits up to 300 ms to distinguish it from a
-double click; two quick presses become the requested strafe, while a single
-press becomes the requested turn. The game alone polls the Jade Plus button
-GPIOs to recognize the three-button menu chord; no general Jade input gesture
-or normal navigation behavior is changed. The existing left/right chord is
-explicitly ignored by Doom to prevent an accidental menu or fire action. The
+Combat mode directly maps one side click to a turn. The simultaneous left/right
+chord becomes a forward step rather than an accidental centre-button fire. The
+game alone polls the Jade Plus button GPIOs to recognize the three-button menu
+chord; no general Jade input gesture or normal navigation behavior is changed.
+The existing left/right chord is therefore not allowed to fire Doom's weapon.
+The
 in-game panel labels the deliberate chord `3H:MENU`; it also shows the active
-mapping (`TURN`/`L/R 2X` or `MOVE`/`F/B`), `2X STRF`, and `MID FIRE`. The
+mapping (`TURN`/`L+R GO` or `MOVE`/`F/B`), `BOTH GO`, and `MID FIRE`. The
 controls menu uses Jade's maximum of four menu items per page: the first page
 includes the dedicated **Three-button guide**, and its **More actions** entry
 opens the second page. This keeps all requested actions available without
@@ -133,7 +133,7 @@ container using `jade_v2 --dev --doom`. The build first exposed
 internal-DRAM overflow, then passed after moving the renderer's persistent
 arrays to PSRAM. E1M1, the game controls, and one-tic input delivery have been
 confirmed on an unlocked Jade Plus. The continuing acceptance test is: enter
-Doom from the Games menu, verify the game-local three-button chord, single and
-double side-button combat controls, forward/back movement mode, fire, use a
-door, automap, and exit/reopen at a fresh E1M1 state without an allocation
-error.
+Doom from the Games menu, verify the game-local three-button chord, single
+side-button turns, the simultaneous left/right forward chord, forward/back
+movement mode, fire, use a door, automap, and exit/reopen at a fresh E1M1
+state without an allocation error.

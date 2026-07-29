@@ -405,6 +405,7 @@ gui_activity_t* make_games_settings_activity(void)
 #endif
 #ifdef CONFIG_DOOM_APP
         { .txt = "Doom", .font = GUI_DEFAULT_FONT, .ev_id = BTN_SETTINGS_DOOM },
+        { .txt = "Doom controls", .font = GUI_DEFAULT_FONT, .ev_id = BTN_SETTINGS_DOOM_CONTROLS },
 #endif
     };
 
