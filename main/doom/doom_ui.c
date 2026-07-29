@@ -451,9 +451,12 @@ static bool doom_initialise_engine(void* ctx)
     static char arg4[] = "1";
     static char arg5[] = "1";
     static char arg6[] = "-skill";
-    static char arg7[] = "2";
-    static char arg8[] = "-mb";
-    static char arg9[] = "4";
+        static char arg7[] = "2";
+        static char arg8[] = "-mb";
+        // Jade's resident firmware leaves insufficient contiguous PSRAM for
+        // a 4 MiB zone. The trimmed E1M1 asset has been host-verified through
+        // startup and 70 game tics with this 2 MiB zone instead.
+        static char arg9[] = "2";
     static char arg10[] = "-gfxmode";
     static char arg11[] = "rgb565";
     static char arg12[] = "-nosound";

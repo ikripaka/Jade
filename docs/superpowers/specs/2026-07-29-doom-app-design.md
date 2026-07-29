@@ -65,7 +65,10 @@ Jade Plus's standard partition table has two 4,024 KiB OTA application slots.
 The renderer's large persistent arrays (`visplanes`, `openings`, and the view
 angle lookup) carry `EXT_RAM_BSS_ATTR`, placing them in Jade Plus PSRAM instead
 of internal DRAM. Dynamic Doom allocations larger than the ESP-IDF internal
-allocation threshold also prefer PSRAM.
+allocation threshold also prefer PSRAM. Doom starts with a 2 MiB zone
+(`-mb 2`): a 4 MiB zone cannot be reserved alongside the running Jade firmware,
+while the E1M1 asset has been verified through startup and 70 game ticks at
+2 MiB.
 
 With the reference asset used for the first build:
 
