@@ -413,12 +413,24 @@ is intended only for an unlocked development Jade Plus or a DIY board. It is
 not wallet software: do not enable it on a device holding funds.
 
 The port uses DoomGeneric's original renderer at 320×200, scales it to Jade
-Plus's 272×170 play area, and draws a narrow control panel alongside it. In the
-default **Turn** mode, one left/right press turns and two quick presses of the
-same side move forward. The front button opens the in-game control overlay;
-there, `Move` and `Strafe` change what the side buttons do, and the remaining
-actions include Fire, Use, automap, and exit. Sound and music are intentionally
-disabled in this first version.
+Plus's 272×170 play area, and draws a narrow control panel alongside it. Its
+default **Combat** mapping is designed for Jade Plus's three buttons:
+
+| Gesture | Doom action |
+| --- | --- |
+| One left/right tap | Turn left/right |
+| Two quick left/right taps | Strafe left/right |
+| Centre-button tap | Fire |
+| Hold left + centre + right for 0.5 seconds, then release | Open Doom controls |
+
+The three-button chord is detected only while Doom is running; it does not
+change ordinary Jade navigation. Holding just left and right has no Doom
+action, avoiding the old accidental menu opening. The controls menu is for the
+infrequent actions: choose **Move (forward/back)** to restore the former
+left/right movement mapping, choose **Combat controls** to return, or trigger
+one-shot Use-door/switch and automap actions. It is also the only place that
+offers **Exit Doom**. Exiting resets Doom to a fresh E1M1 game for the next
+launch. Sound and music are intentionally disabled in this first version.
 
 No Doom game data is included. Before building, create a local single-level
 asset from a Doom 1 IWAD you are entitled to use:

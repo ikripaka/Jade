@@ -15,8 +15,9 @@ the usual firmware build/flash workflow.
 
 The initial version deliberately does not support a full campaign, saves,
 networking, audio, or a safe engine teardown. Leaving Doom returns to Jade's
-dashboard, but keeps the single engine session resident until the device is
-rebooted; opening it again resumes that session.
+dashboard and resets the in-engine game to E1M1. The engine allocation remains
+resident until reboot, but reopening Doom never resumes the previous level or
+player state.
 
 ## Engine and assets
 
@@ -54,18 +55,25 @@ development display.
 | Input | Default action |
 | --- | --- |
 | One left/right device-button press | Turn left/right |
-| Two quick presses on the same side (Turn mode) | Move forward |
-| Front button | Open control overlay |
-| Overlay: Move | Left/right buttons become forward/back |
-| Overlay: Strafe | Left/right buttons become strafe left/right |
-| Overlay | Fire, Use, Enter, automap, resume, and exit |
+| Two quick presses on the same side | Strafe left/right |
+| Centre/front button | Fire |
+| Hold left + centre + right for 500 ms, then release | Open control menu |
+| Control menu: Move | Left/right buttons become forward/back |
+| Control menu | Combat mapping, one-shot Use, automap, and Exit Doom |
 
 Each physical navigation click produces one Doom game-tic of that action. In
-Turn mode, a single side click waits up to 300 ms to distinguish it from a
-double click; two quick presses become one forward step, while a single press
-becomes the requested turn. In the switched Move and Strafe modes, repeated
-left/right inputs act immediately. Selecting Fire produces a complete trigger
-press rather than a UI-only action.
+Combat mode, a single side click waits up to 300 ms to distinguish it from a
+double click; two quick presses become the requested strafe, while a single
+press becomes the requested turn. The game alone polls the Jade Plus button
+GPIOs to recognize the three-button menu chord; no general Jade input gesture
+or normal navigation behavior is changed. The existing left/right chord is
+explicitly ignored by Doom to prevent an accidental menu or fire action.
+
+Move is retained as a deliberate menu-selected mode for forward/back travel.
+Centre/fire remains available in either mode. Use-door/switch and automap are
+one-shot menu actions that immediately return to the game. Exit is available
+only from this control menu and requests DoomGeneric's normal new-game path,
+so the next launch starts cleanly at E1M1.
 
 ## Memory and flash budget
 
@@ -81,9 +89,10 @@ while the E1M1 asset has been verified through startup and 70 game ticks at
 The Doom viewport buffer is released when the app exits, as are the input
 queues and managed Doom activities. This avoids accumulating GUI/frame
 allocations across repeated opens. DoomGeneric itself remains resident until
-reboot because it has no safe deinitialization API. If the viewport allocation
-cannot be made, Jade reports `Doom needs more RAM` rather than aborting at
-`malloc_ext.h:30`; reboot before retrying.
+reboot because it has no safe deinitialization API; its supported deferred
+new-game path resets E1M1 state on exit without allocating a second zone. If
+the viewport allocation cannot be made, Jade reports `Doom needs more RAM`
+rather than aborting at `malloc_ext.h:30`; reboot before retrying.
 
 With the reference asset used for the first build:
 
@@ -116,6 +125,7 @@ container using `jade_v2 --dev --doom`. The build first exposed
 internal-DRAM overflow, then passed after moving the renderer's persistent
 arrays to PSRAM. E1M1, the game controls, and one-tic input delivery have been
 confirmed on an unlocked Jade Plus. The continuing acceptance test is: enter
-Doom from the Games menu, observe E1M1, verify the new single/double
-side-button control scheme, switch to Move/Strafe, fire, use a door, and
-exit/reopen without an allocation error.
+Doom from the Games menu, verify the game-local three-button chord, single and
+double side-button combat controls, forward/back movement mode, fire, use a
+door, automap, and exit/reopen at a fresh E1M1 state without an allocation
+error.
