@@ -39,6 +39,11 @@
 #define CONFIG_CHESS_APP 1
 #endif
 
+// As above, Doom is opt-in for personal/DIY builds only.
+#ifdef CONFIG_LIBJADE_DOOM
+#define CONFIG_DOOM_APP 1
+#endif
+
 #define CONFIG_IDF_FIRMWARE_CHIP_ID 0 // Needed to build
 
 #endif // _LIBJADE_SDKCONFIG_H_

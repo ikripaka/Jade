@@ -76,6 +76,11 @@ if (CHESS)
     add_compile_options(-DCONFIG_LIBJADE_CHESS)
 endif()
 
+option(DOOM "Enable the libjade Doom app" OFF)
+if (DOOM)
+    add_compile_options(-DCONFIG_LIBJADE_DOOM)
+endif()
+
 set(CMAKE_C_VISIBILITY_PRESET hidden)
 set(CMAKE_CXX_VISIBILITY_PRESET hidden)
 set(CMAKE_VISIBILITY_INLINES_HIDDEN YES)

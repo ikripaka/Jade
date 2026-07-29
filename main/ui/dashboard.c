@@ -366,13 +366,11 @@ gui_activity_t* make_prefs_settings_activity(const bool initialised_and_locked, 
     btn_data_t menubtns[] = { { .txt = "Display", .font = GUI_DEFAULT_FONT, .ev_id = BTN_SETTINGS_DISPLAY },
         { .txt = "Idle Timeout", .font = GUI_DEFAULT_FONT, .ev_id = BTN_SETTINGS_IDLE_TIMEOUT },
         { .txt = "Bluetooth", .font = GUI_DEFAULT_FONT, .ev_id = BTN_SETTINGS_BLE },
-#ifdef CONFIG_CHESS_APP
-        // Chess lives here rather than in the Options menu: on ESP32-S3 with a
-        // battery that menu is already full (4 items incl. USB Storage), and
-        // make_menu_activity allows at most 4. The Settings menu has room and is
-        // reachable in every state. NOTE: this is index 3, so the [1]/[2]
-        // rewrites below do not touch it.
-        { .txt = "Chess", .font = GUI_DEFAULT_FONT, .ev_id = BTN_SETTINGS_CHESS },
+#if defined(CONFIG_CHESS_APP) || defined(CONFIG_DOOM_APP)
+        // The settings menu has a hard four-item limit. Keep optional games in
+        // their own menu so Chess and Doom can be enabled together.
+        // NOTE: this is index 3, so the [1]/[2] rewrites below do not touch it.
+        { .txt = "Games", .font = GUI_DEFAULT_FONT, .ev_id = BTN_SETTINGS_GAMES },
 #endif
     };
 
@@ -395,6 +393,24 @@ gui_activity_t* make_prefs_settings_activity(const bool initialised_and_locked, 
 
     return make_menu_activity("Settings", hdrbtns, 2, menubtns, sizeof(menubtns) / sizeof(btn_data_t));
 }
+
+#if defined(CONFIG_CHESS_APP) || defined(CONFIG_DOOM_APP)
+gui_activity_t* make_games_settings_activity(void)
+{
+    btn_data_t hdrbtns[] = { { .txt = "=", .font = JADE_SYMBOLS_16x16_FONT, .ev_id = BTN_SETTINGS_GAMES_EXIT },
+        { .txt = NULL, .font = GUI_DEFAULT_FONT, .ev_id = GUI_BUTTON_EVENT_NONE } };
+    btn_data_t menubtns[] = {
+#ifdef CONFIG_CHESS_APP
+        { .txt = "Chess", .font = GUI_DEFAULT_FONT, .ev_id = BTN_SETTINGS_CHESS },
+#endif
+#ifdef CONFIG_DOOM_APP
+        { .txt = "Doom", .font = GUI_DEFAULT_FONT, .ev_id = BTN_SETTINGS_DOOM },
+#endif
+    };
+
+    return make_menu_activity("Games", hdrbtns, 2, menubtns, sizeof(menubtns) / sizeof(btn_data_t));
+}
+#endif
 
 gui_activity_t* make_display_settings_activity(void)
 {

@@ -758,4 +758,19 @@ menu "Blockstream Jade"
             development actually happens. The board is a fixed 160x160 centred
             in whatever display is available.
 
+    config DOOM_APP
+        bool "Doom app"
+        default n
+        help
+            Add a Doom app, playable from the Options > Settings > Games menu.
+
+            This is a personal/DIY feature and is off by default. It links a
+            game engine and game data into the wallet firmware, which is new
+            attack surface with no security benefit, and it perturbs
+            reproducible builds. Do not enable it on a device holding funds.
+
+            Doom requires a large display and PSRAM. The application performs
+            a compile-time display check so it can also be developed under
+            libjade and the larger QEMU web display.
+
 endmenu

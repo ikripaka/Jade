@@ -40,6 +40,9 @@ void __wrap_abort(void);
 #include "./chess/chess_game.c"
 #include "./chess/chess_ui.c"
 #endif // CONFIG_CHESS_APP
+#ifdef CONFIG_DOOM_APP
+#include "./doom/doom_ui.c"
+#endif // CONFIG_DOOM_APP
 #include "./descriptor.c"
 #include "./display.c"
 #include "./display_hw.c"

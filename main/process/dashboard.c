@@ -2,6 +2,7 @@
 #include "../bcur.h"
 #include "../button_events.h"
 #include "../chess/chess_ui.h"
+#include "../doom/doom_ui.h"
 #include "../descriptor.h"
 #include "../display.h"
 #include "../input.h"
@@ -186,6 +187,9 @@ gui_activity_t* make_device_settings_activity(void);
 gui_activity_t* make_usbstorage_settings_activity(bool unlocked);
 gui_activity_t* make_authentication_activity(bool initialised_and_pin_unlocked);
 gui_activity_t* make_prefs_settings_activity(bool initialised_and_locked, gui_view_node_t** qr_mode_network_item);
+#if defined(CONFIG_CHESS_APP) || defined(CONFIG_DOOM_APP)
+gui_activity_t* make_games_settings_activity(void);
+#endif
 gui_activity_t* make_display_settings_activity(void);
 gui_activity_t* make_info_activity(const char* fw_version);
 gui_activity_t* make_device_info_activity(void);
@@ -2212,12 +2216,31 @@ static void handle_settings(const bool startup_menu)
             act = make_device_info_activity();
             break;
 
+#if defined(CONFIG_CHESS_APP) || defined(CONFIG_DOOM_APP)
+        case BTN_SETTINGS_GAMES:
+            act = make_games_settings_activity();
+            break;
+
+        case BTN_SETTINGS_GAMES_EXIT:
+            act = make_prefs_settings_activity(hw_locked_initialised, hw_qr_mode ? &network_type_item : NULL);
+            if (network_type_item) {
+                update_network_menu_label(network_type_item);
+            }
+            break;
+#endif
+
 #ifdef CONFIG_CHESS_APP
         case BTN_SETTINGS_CHESS:
             // Blocking sub-flow, as with handle_legal(): runs its own activity
             // and returns when the user exits. The loop re-shows `act` on the
             // next iteration, which also frees the chess activity.
             chess_ui_run();
+            break;
+#endif
+
+#ifdef CONFIG_DOOM_APP
+        case BTN_SETTINGS_DOOM:
+            doom_ui_run();
             break;
 #endif
 

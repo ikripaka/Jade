@@ -16,6 +16,7 @@ WEBDISPLAY=""
 WEBDISPLAY_LARGER=""
 SKIP_RECONFIGURE=""
 CHESS=""
+DOOM=""
 
 function usage {
     if [ -n "$1" ]; then
@@ -39,6 +40,7 @@ function usage {
     echo "    --ci         Automatically execute the default UX action for CI testing"
     echo "    --debug      Enable debug message handlers for testing"
     echo "    --chess      Enable the chess app (personal/DIY builds only)"
+    echo "    --doom       Enable the Doom app (personal/DIY builds only)"
     echo "    --unamalgamated    Disable amalgamation of source files when building"
     echo "    --skip-reconfigure Make config changes but do not reconfigure the build"
     if [ -n "$1" ]; then
@@ -86,6 +88,7 @@ while true; do
         --log-wifi) LOG=wifi; shift ;;
         --debug)    DEBUG=1; shift ;;
         --chess)    CHESS=1; shift ;;
+        --doom)     DOOM=1; shift ;;
         --jtag)     JTAG=1; shift ;;
         --psram)    PSRAM=1; shift ;;
         --unamalgamated) UNAMALGAMATED=1; shift ;;
@@ -289,6 +292,10 @@ fi
 if [ -n "$CHESS" ]; then
     echo "updating config file for chess app ..."
     set_config CONFIG_CHESS_APP y
+fi
+if [ -n "$DOOM" ]; then
+    echo "updating config file for Doom app ..."
+    set_config CONFIG_DOOM_APP y
 fi
 if [ -n "$UNAMALGAMATED" ]; then
     echo "updating config file for unamalgamated build ..."
