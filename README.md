@@ -425,6 +425,7 @@ asset from a Doom 1 IWAD you are entitled to use:
 ```
 $ cc -std=c17 -Wall -Wextra -Werror tools/doom/strip_wad.c -o /tmp/jade-strip-wad
 $ /tmp/jade-strip-wad /path/to/DOOM1.WAD main/doom/doom1_jade.wad
+$ shasum -a 256 /path/to/DOOM1.WAD main/doom/doom1_jade.wad
 $ ./tools/switch_to.sh jade_v2 --dev --jtag --chess --doom
 $ idf.py all
 ```
@@ -432,8 +433,9 @@ $ idf.py all
 `main/doom/doom1_jade.wad` is generated, ignored by git, and embedded directly
 into this personal firmware image. It retains E1M1 only, so this is not a
 complete Doom 1 campaign. See [the asset-tool notes](./tools/doom/README.md)
-and [the port design](./docs/superpowers/specs/2026-07-29-doom-app-design.md)
-for constraints and implementation details.
+for the deterministic generator and reference hashes, and [the port design]
+(./docs/superpowers/specs/2026-07-29-doom-app-design.md) for constraints and
+implementation details.
 
 # Reproducible Build
 

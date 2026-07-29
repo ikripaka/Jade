@@ -21,3 +21,23 @@ remain below its 4,024 KiB OTA application partition. With the reference Doom
 firmware image. Treat those measurements as a guide, not a compatibility
 guarantee for a different input IWAD. Never commit or redistribute the
 generated file unless you have the rights to do so.
+
+## Reproducibility check
+
+The generator is deterministic: with byte-identical input, a supported C
+compiler produces a byte-identical Jade WAD. After generating the local asset,
+record or compare both hashes:
+
+```sh
+shasum -a 256 /path/to/DOOM1.WAD main/doom/doom1_jade.wad
+```
+
+For the development reference IWAD, the input hash was
+`1d7d43be501e67d927e415e0b8f3e29c3bf33075e859721816f652a526cac771` and the
+generated asset was 2,079,694 bytes with SHA-256
+`50115f6f5da653b79169b98b000b88583f3085aa5c0bcc31ae995bdf69df6c85`.
+
+These hashes document the build without distributing the proprietary Doom
+resources. A differently versioned or locally modified IWAD is expected to
+produce a different output hash and should be rebuilt and size-checked before
+flashing.
