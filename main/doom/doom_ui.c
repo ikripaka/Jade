@@ -87,6 +87,7 @@ static volatile bool s_engine_startup_error_jump_active;
 static char s_engine_startup_error[DOOM_STARTUP_ERROR_LEN];
 static doom_control_t s_control = DOOM_CONTROL_COMBAT;
 static bool s_side_chord_seen;
+static bool s_forward_key_down;
 static bool s_menu_chord_held;
 static int64_t s_menu_chord_start_us;
 static int64_t s_menu_chord_release_us;
@@ -112,6 +113,20 @@ static void doom_enqueue_key(const unsigned char key)
     (void)xQueueSend(s_key_events, &up, 0);
 }
 
+// Unlike a tap, a movement chord must keep Doom's key state pressed until the
+// physical buttons are released. Queue only the two state transitions.
+static void doom_set_forward_held(const bool held)
+{
+    if (!s_key_events || s_forward_key_down == held) {
+        return;
+    }
+
+    const doom_key_event_t event = { .pressed = held, .key = KEY_UPARROW };
+    if (xQueueSend(s_key_events, &event, 0) == pdTRUE) {
+        s_forward_key_down = held;
+    }
+}
+
 // Jade Plus's normal GUI exposes only click events. Poll its three button GPIOs
 // while Doom is running so this game alone can reserve a deliberate all-three
 // hold for its control menu. The global Jade navigation gestures stay intact.
@@ -125,11 +140,15 @@ static bool doom_poll_menu_chord(void)
     const int64_t now_us = esp_timer_get_time();
 
     // The stock navigation input turns a left/right chord into a front click
-    // when released. Doom reuses that chord for a forward step instead of
-    // treating it as the centre-button fire action.
+    // when released. Doom instead holds its forward key for the full chord.
     if (left_pressed && right_pressed) {
         s_side_chord_seen = true;
     }
+
+    // Do not let a forward key survive into the three-button menu chord. The
+    // small gap while a player adds the centre button is harmless; once all
+    // three are down this immediately queues the key-up event.
+    doom_set_forward_held(left_pressed && right_pressed && !centre_pressed && !s_menu_chord_held);
 
     if (!s_menu_chord_held && left_pressed && right_pressed && centre_pressed) {
         if (!s_menu_chord_start_us) {
@@ -179,6 +198,7 @@ static void doom_drain_raw_events(void)
 
 static void doom_release_ui_buffers(void)
 {
+    doom_set_forward_held(false);
     if (s_jade_frame) {
         free(s_jade_frame);
         s_jade_frame = NULL;
@@ -194,6 +214,7 @@ static void doom_release_ui_buffers(void)
     }
     s_end_key_poll_after_keydown = false;
     s_side_chord_seen = false;
+    s_forward_key_down = false;
     s_menu_chord_held = false;
     s_menu_chord_start_us = 0;
     s_menu_chord_release_us = 0;
@@ -205,7 +226,7 @@ static void doom_update_control_panel(void)
     switch (s_control) {
     case DOOM_CONTROL_COMBAT:
         gui_update_text(s_nodes.mode, "TURN");
-        gui_update_text(s_nodes.action, "L+R GO");
+        gui_update_text(s_nodes.action, "L+R HOLD");
         break;
     case DOOM_CONTROL_MOVE:
         gui_update_text(s_nodes.mode, "MOVE");
@@ -243,13 +264,13 @@ static gui_activity_t* make_doom_activity(void)
     gui_set_parent(s_nodes.mode, line);
 
     gui_make_fill(&line, TFT_BLACK, FILL_PLAIN, panel);
-    gui_make_text_font(&s_nodes.action, "L+R GO", TFT_LIGHTGREY, SMALL_FONT);
+    gui_make_text_font(&s_nodes.action, "L+R HOLD", TFT_LIGHTGREY, SMALL_FONT);
     gui_set_align(s_nodes.action, GUI_ALIGN_CENTER, GUI_ALIGN_MIDDLE);
     gui_set_parent(s_nodes.action, line);
 
     gui_view_node_t* text;
     gui_make_fill(&line, TFT_BLACK, FILL_PLAIN, panel);
-    gui_make_text_font(&text, "BOTH GO", TFT_WHITE, SMALL_FONT);
+    gui_make_text_font(&text, "GO FWD", TFT_WHITE, SMALL_FONT);
     gui_set_align(text, GUI_ALIGN_CENTER, GUI_ALIGN_MIDDLE);
     gui_set_parent(text, line);
 
@@ -296,7 +317,7 @@ static gui_activity_t* make_doom_controls_guide_activity(void)
         { .txt = NULL, .font = GUI_DEFAULT_FONT, .ev_id = GUI_BUTTON_EVENT_NONE } };
     btn_data_t ftrbtns[] = { { .txt = "Back", .font = GUI_DEFAULT_FONT, .ev_id = BTN_DOOM_PREV } };
     const char* lines[] = {
-        "Tap L/R: turn", "Tap both: forward", "Centre: fire", "Hold all 3: menu",
+        "Tap L/R: turn", "Hold both: forward", "Centre: fire", "Hold all 3: menu",
     };
     return make_show_message_activity(lines, 4, "Three-button guide", hdrbtns, 2, ftrbtns, 1);
 }
@@ -380,7 +401,8 @@ static void doom_handle_game_event(const int32_t event_id, gui_activity_t* game_
         }
         if (s_side_chord_seen) {
             s_side_chord_seen = false;
-            doom_enqueue_key(KEY_UPARROW);
+            // The key-down was emitted while both side buttons were held;
+            // their release already queued key-up in doom_poll_menu_chord().
             break;
         }
         doom_enqueue_key(KEY_FIRE);

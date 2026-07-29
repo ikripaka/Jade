@@ -55,7 +55,7 @@ development display.
 | Input | Default action |
 | --- | --- |
 | One left/right device-button press | Turn left/right |
-| Left and right buttons together | Move forward |
+| Hold left and right buttons together | Move forward until either button is released |
 | Centre/front button | Fire |
 | Hold left + centre + right for 150 ms, then release | Open control menu |
 | `Settings → Games → Doom controls` | A dedicated device screen that states the four gameplay gestures |
@@ -65,13 +65,14 @@ development display.
 
 Each physical navigation click produces one Doom game-tic of that action. In
 Combat mode directly maps one side click to a turn. The simultaneous left/right
-chord becomes a forward step rather than an accidental centre-button fire. The
+chord holds Doom's forward key until either side button is released, rather
+than becoming an accidental centre-button fire. The
 game alone polls the Jade Plus button GPIOs to recognize the three-button menu
 chord; no general Jade input gesture or normal navigation behavior is changed.
 The existing left/right chord is therefore not allowed to fire Doom's weapon.
 The
 in-game panel labels the deliberate chord `3H:MENU`; it also shows the active
-mapping (`TURN`/`L+R GO` or `MOVE`/`F/B`), `BOTH GO`, and `MID FIRE`. The
+mapping (`TURN`/`L+R HOLD` or `MOVE`/`F/B`), `GO FWD`, and `MID FIRE`. The
 controls menu uses Jade's maximum of four menu items per page: the first page
 includes the dedicated **Three-button guide**, and its **More actions** entry
 opens the second page. This keeps all requested actions available without

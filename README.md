@@ -419,7 +419,7 @@ default **Combat** mapping is designed for Jade Plus's three buttons:
 | Gesture | Doom action |
 | --- | --- |
 | One left/right tap | Turn left/right |
-| Tap left and right together | Move forward |
+| Hold left and right together | Move forward while held |
 | Centre-button tap | Fire |
 | Hold left + centre + right briefly, then release | Open Doom controls |
 
@@ -429,7 +429,7 @@ action, avoiding the old accidental menu opening. The game panel calls this
 gesture `3H:MENU`. A dedicated **Doom controls** entry is also available at
 `Settings → Games`, so the mapping is accessible without starting the game.
 Both that screen and Doom's own controls menu state the same mapping: tap
-left/right to turn, tap both side buttons together to move forward, use the
+left/right to turn, hold both side buttons together to move forward, use the
 centre button to fire, and hold all three buttons for the menu. The in-game
 menu offers **Turn / forward** and **Move (forward/back)**;
 **More actions** contains one-shot Use-door/switch and automap actions plus
