@@ -11,9 +11,9 @@
 #include "../idletimer.h"
 #include "../jade_assert.h"
 #include "../ui.h"
-#include "../utils/malloc_ext.h"
 #include "../utils/temporary_stack.h"
 
+#include <esp_heap_caps.h>
 #include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
@@ -21,6 +21,7 @@
 
 #include <setjmp.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 
 // The engine retains its authentic 320x200 output.  The panel is intentionally
@@ -29,6 +30,7 @@
 #define DOOM_VIEW_WIDTH (CONFIG_DISPLAY_WIDTH - DOOM_PANEL_WIDTH)
 #define DOOM_VIEW_HEIGHT CONFIG_DISPLAY_HEIGHT
 #define DOOM_MIN_TIMEOUT_SECS 900
+#define DOOM_DOUBLE_CLICK_WINDOW_US (300 * 1000)
 // Doom's setup reaches deeply through the WAD, renderer, and game state.
 // The normal Jade dashboard task has a 12 KiB stack, which is deliberately
 // compact.  Initialise the engine on a short-lived PSRAM-backed task instead
@@ -55,6 +57,12 @@ typedef struct {
     unsigned char key;
 } doom_key_event_t;
 
+typedef enum {
+    DOOM_TURN_TAP_NONE,
+    DOOM_TURN_TAP_LEFT,
+    DOOM_TURN_TAP_RIGHT,
+} doom_turn_tap_t;
+
 typedef struct {
     gui_view_node_t* board;
     gui_view_node_t* mode;
@@ -77,6 +85,8 @@ static jmp_buf s_engine_startup_error_jump;
 static volatile bool s_engine_startup_error_jump_active;
 static char s_engine_startup_error[DOOM_STARTUP_ERROR_LEN];
 static doom_control_t s_control = DOOM_CONTROL_TURN;
+static doom_turn_tap_t s_pending_turn_tap;
+static int64_t s_pending_turn_tap_time_us;
 
 // `idf_component_register(EMBED_FILES ...)` creates these symbols when a
 // developer has generated main/doom/doom1_jade.wad locally.  The data is not
@@ -98,6 +108,53 @@ static void doom_enqueue_key(const unsigned char key)
     (void)xQueueSend(s_key_events, &up, 0);
 }
 
+static void doom_clear_pending_turn_tap(void)
+{
+    s_pending_turn_tap = DOOM_TURN_TAP_NONE;
+    s_pending_turn_tap_time_us = 0;
+}
+
+static void doom_send_pending_turn_tap(void)
+{
+    if (s_pending_turn_tap == DOOM_TURN_TAP_LEFT) {
+        doom_enqueue_key(KEY_LEFTARROW);
+    } else if (s_pending_turn_tap == DOOM_TURN_TAP_RIGHT) {
+        doom_enqueue_key(KEY_RIGHTARROW);
+    }
+    doom_clear_pending_turn_tap();
+}
+
+// A Jade Plus has only left, right, and select inputs. In the normal turn
+// mode, a single side click turns and two quick clicks on the same side step
+// forward. Delay the single-turn event until the double-click window expires.
+static void doom_handle_turn_tap(const doom_turn_tap_t tap)
+{
+    const int64_t now_us = esp_timer_get_time();
+
+    if (s_pending_turn_tap != DOOM_TURN_TAP_NONE) {
+        if (s_pending_turn_tap == tap && now_us - s_pending_turn_tap_time_us <= DOOM_DOUBLE_CLICK_WINDOW_US) {
+            doom_clear_pending_turn_tap();
+            doom_enqueue_key(KEY_UPARROW);
+            return;
+        }
+
+        // A different direction (or a late second press) completes the first
+        // click as a turn and starts a fresh click for this direction.
+        doom_send_pending_turn_tap();
+    }
+
+    s_pending_turn_tap = tap;
+    s_pending_turn_tap_time_us = now_us;
+}
+
+static void doom_flush_pending_turn_tap(void)
+{
+    if (s_pending_turn_tap != DOOM_TURN_TAP_NONE
+        && esp_timer_get_time() - s_pending_turn_tap_time_us > DOOM_DOUBLE_CLICK_WINDOW_US) {
+        doom_send_pending_turn_tap();
+    }
+}
+
 static void doom_gui_event_handler(void* handler_arg, esp_event_base_t base, int32_t id, void* event_data)
 {
     (void)handler_arg;
@@ -114,6 +171,25 @@ static void doom_drain_raw_events(void)
     int32_t ignored;
     while (s_raw_events && xQueueReceive(s_raw_events, &ignored, 0) == pdTRUE) {
     }
+}
+
+static void doom_release_ui_buffers(void)
+{
+    if (s_jade_frame) {
+        free(s_jade_frame);
+        s_jade_frame = NULL;
+        memset(&s_picture, 0, sizeof(s_picture));
+    }
+    if (s_raw_events) {
+        vQueueDelete(s_raw_events);
+        s_raw_events = NULL;
+    }
+    if (s_key_events) {
+        vQueueDelete(s_key_events);
+        s_key_events = NULL;
+    }
+    s_end_key_poll_after_keydown = false;
+    doom_clear_pending_turn_tap();
 }
 
 static void doom_update_control_panel(void)
@@ -192,7 +268,8 @@ static gui_activity_t* make_doom_controls_activity(const uint8_t page)
         { .txt = NULL, .font = GUI_DEFAULT_FONT, .ev_id = GUI_BUTTON_EVENT_NONE } };
 
     if (page == 0) {
-        btn_data_t buttons[] = { { .txt = "Turn (left/right)", .font = GUI_DEFAULT_FONT, .ev_id = BTN_DOOM_TURN },
+        btn_data_t buttons[] = { { .txt = "Turn (single L/R; double forward)", .font = GUI_DEFAULT_FONT,
+                                     .ev_id = BTN_DOOM_TURN },
             { .txt = "Move (forward/back)", .font = GUI_DEFAULT_FONT, .ev_id = BTN_DOOM_MOVE },
             { .txt = "Strafe (left/right)", .font = GUI_DEFAULT_FONT, .ev_id = BTN_DOOM_STRAFE },
             { .txt = "More controls", .font = GUI_DEFAULT_FONT, .ev_id = BTN_DOOM_MORE } };
@@ -230,16 +307,19 @@ static bool run_doom_controls(gui_activity_t* game_activity)
 
         switch (event_id) {
         case BTN_DOOM_TURN:
+            doom_clear_pending_turn_tap();
             s_control = DOOM_CONTROL_TURN;
             gui_set_current_activity(game_activity);
             doom_drain_raw_events();
             return false;
         case BTN_DOOM_MOVE:
+            doom_clear_pending_turn_tap();
             s_control = DOOM_CONTROL_MOVE;
             gui_set_current_activity(game_activity);
             doom_drain_raw_events();
             return false;
         case BTN_DOOM_STRAFE:
+            doom_clear_pending_turn_tap();
             s_control = DOOM_CONTROL_STRAFE;
             gui_set_current_activity(game_activity);
             doom_drain_raw_events();
@@ -290,16 +370,18 @@ static void doom_handle_game_event(const int32_t event_id, gui_activity_t* game_
 
     switch (event_id) {
     case GUI_FRONT_CLICK_EVENT:
+        doom_clear_pending_turn_tap();
         if (run_doom_controls(game_activity)) {
             *running = false;
         }
         break;
     case GUI_WHEEL_CLICK_EVENT:
+        doom_clear_pending_turn_tap();
         doom_enqueue_key(KEY_FIRE);
         break;
     case GUI_WHEEL_LEFT_EVENT:
         if (s_control == DOOM_CONTROL_TURN) {
-            doom_enqueue_key(KEY_LEFTARROW);
+            doom_handle_turn_tap(DOOM_TURN_TAP_LEFT);
         } else if (s_control == DOOM_CONTROL_MOVE) {
             doom_enqueue_key(KEY_UPARROW);
         } else {
@@ -308,7 +390,7 @@ static void doom_handle_game_event(const int32_t event_id, gui_activity_t* game_
         break;
     case GUI_WHEEL_RIGHT_EVENT:
         if (s_control == DOOM_CONTROL_TURN) {
-            doom_enqueue_key(KEY_RIGHTARROW);
+            doom_handle_turn_tap(DOOM_TURN_TAP_RIGHT);
         } else if (s_control == DOOM_CONTROL_MOVE) {
             doom_enqueue_key(KEY_DOWNARROW);
         } else {
@@ -320,10 +402,17 @@ static void doom_handle_game_event(const int32_t event_id, gui_activity_t* game_
     }
 }
 
-static void doom_ensure_buffers(void)
+static bool doom_ensure_buffers(void)
 {
     if (!s_jade_frame) {
-        s_jade_frame = JADE_MALLOC_PREFER_SPIRAM(DOOM_VIEW_WIDTH * DOOM_VIEW_HEIGHT * sizeof(*s_jade_frame));
+        // This is the only large Jade-side allocation made by the Doom UI.
+        // Do not turn a temporary PSRAM shortage into malloc_ext.h:30's global
+        // abort; let the caller show a recoverable, useful error instead.
+        s_jade_frame = heap_caps_malloc_prefer(DOOM_VIEW_WIDTH * DOOM_VIEW_HEIGHT * sizeof(*s_jade_frame),
+            MALLOC_CAP_DEFAULT | MALLOC_CAP_SPIRAM, MALLOC_CAP_DEFAULT);
+        if (!s_jade_frame) {
+            return false;
+        }
         s_picture.data = s_jade_frame;
         s_picture.width = DOOM_VIEW_WIDTH;
         s_picture.height = DOOM_VIEW_HEIGHT;
@@ -332,12 +421,19 @@ static void doom_ensure_buffers(void)
 
     if (!s_raw_events) {
         s_raw_events = xQueueCreate(16, sizeof(int32_t));
-        JADE_ASSERT(s_raw_events);
+        if (!s_raw_events) {
+            doom_release_ui_buffers();
+            return false;
+        }
     }
     if (!s_key_events) {
         s_key_events = xQueueCreate(32, sizeof(doom_key_event_t));
-        JADE_ASSERT(s_key_events);
+        if (!s_key_events) {
+            doom_release_ui_buffers();
+            return false;
+        }
     }
+    return true;
 }
 
 // ---- DoomGeneric platform callbacks ---------------------------------------
@@ -443,6 +539,11 @@ static void doom_show_startup_error(void)
     await_error_2("Doom startup failed", error);
 }
 
+static void doom_show_memory_error(void)
+{
+    await_error_2("Doom needs more RAM", "Restart Jade and try again");
+}
+
 #ifdef DOOM_JADE_HAS_IWAD
 static bool doom_initialise_engine(void* ctx)
 {
@@ -495,8 +596,15 @@ void doom_ui_run(void)
     }
     return;
 #else
-    doom_ensure_buffers();
+    if (!doom_ensure_buffers()) {
+        doom_show_memory_error();
+        if (previous) {
+            gui_set_current_activity_ex(previous, true);
+        }
+        return;
+    }
     doom_drain_raw_events();
+    doom_clear_pending_turn_tap();
 
     gui_activity_t* const game_activity = make_doom_activity();
     gui_activity_register_event(game_activity, GUI_EVENT, ESP_EVENT_ANY_ID, doom_gui_event_handler, NULL);
@@ -515,8 +623,9 @@ void doom_ui_run(void)
             idletimer_set_min_timeout_secs(0);
             doom_show_startup_error();
             if (previous) {
-                gui_set_current_activity(previous);
+                gui_set_current_activity_ex(previous, true);
             }
+            doom_release_ui_buffers();
             return;
         }
         s_engine_created = true;
@@ -532,6 +641,7 @@ void doom_ui_run(void)
             doom_handle_game_event(event_id, game_activity, &running);
         }
         if (running) {
+            doom_flush_pending_turn_tap();
             doomgeneric_Tick();
         }
     }
@@ -542,8 +652,12 @@ void doom_ui_run(void)
     gui_clear_picture(s_nodes.board);
     idletimer_set_min_timeout_secs(0);
     if (previous) {
-        gui_set_current_activity(previous);
+        // All Doom screens are managed activities. Free them together on exit
+        // so reopening Doom cannot accumulate UI allocations in a long-lived
+        // engine session.
+        gui_set_current_activity_ex(previous, true);
     }
+    doom_release_ui_buffers();
 #endif
 }
 

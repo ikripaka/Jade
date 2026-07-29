@@ -413,11 +413,12 @@ is intended only for an unlocked development Jade Plus or a DIY board. It is
 not wallet software: do not enable it on a device holding funds.
 
 The port uses DoomGeneric's original renderer at 320×200, scales it to Jade
-Plus's 272×170 play area, and draws a narrow control panel alongside it. The
-front button opens the in-game control overlay; the two side buttons turn by
-default. In the overlay, select `Move` or `Strafe` to change what the side
-buttons do; it also contains Fire, Use, automap, and exit actions. Sound and
-music are intentionally disabled in this first version.
+Plus's 272×170 play area, and draws a narrow control panel alongside it. In the
+default **Turn** mode, one left/right press turns and two quick presses of the
+same side move forward. The front button opens the in-game control overlay;
+there, `Move` and `Strafe` change what the side buttons do, and the remaining
+actions include Fire, Use, automap, and exit. Sound and music are intentionally
+disabled in this first version.
 
 No Doom game data is included. Before building, create a local single-level
 asset from a Doom 1 IWAD you are entitled to use:
@@ -426,8 +427,6 @@ asset from a Doom 1 IWAD you are entitled to use:
 $ cc -std=c17 -Wall -Wextra -Werror tools/doom/strip_wad.c -o /tmp/jade-strip-wad
 $ /tmp/jade-strip-wad /path/to/DOOM1.WAD main/doom/doom1_jade.wad
 $ shasum -a 256 /path/to/DOOM1.WAD main/doom/doom1_jade.wad
-$ ./tools/switch_to.sh jade_v2 --dev --jtag --chess --doom
-$ idf.py all
 ```
 
 `main/doom/doom1_jade.wad` is generated, ignored by git, and embedded directly
@@ -436,6 +435,64 @@ complete Doom 1 campaign. See [the asset-tool notes](./tools/doom/README.md)
 for the deterministic generator and reference hashes, and [the port design]
 (./docs/superpowers/specs/2026-07-29-doom-app-design.md) for constraints and
 implementation details.
+
+## Build and flash on a Jade Plus development device
+
+These instructions are for an **unlocked development Jade Plus only**. They
+replace its development firmware; do not use them for a wallet device that
+holds funds. The generated IWAD remains local and must not be committed.
+
+Select the Jade Plus development configuration, with Doom enabled. Add
+`--chess` if the chess app should also be present:
+
+```
+$ ./tools/switch_to.sh jade_v2 --dev --doom
+```
+
+The pinned builder container is the easiest reproducible build environment.
+It writes `build/jade.bin` into the checkout and reports whether it fits the
+OTA application slot:
+
+```
+$ JADE_BUILDER="$(grep -o 'blockstream/jade_builder@sha256:[0-9a-f]*' docker-compose.yml | head -1)"
+$ docker run --rm -v "$PWD":/host/jade -w /host/jade "$JADE_BUILDER" \
+    sh -lc 'idf.py all && idf.py size'
+$ shasum -a 256 build/jade.bin
+```
+
+On macOS, build in Docker but flash from the host: Docker Desktop does not
+provide reliable raw USB passthrough. Find Jade's serial device, which is
+normally `/dev/cu.usbmodem*`:
+
+```
+$ ls -l /dev/cu.usbmodem*
+```
+
+If `esptool` cannot connect, put the Jade development device into download
+mode: turn it off, hold **Select** and **Power** together for 10 seconds, then
+leave it connected. Its screen remains blank in download mode. Install a host
+copy of the tool if necessary (`python3 -m pip install esptool`), then use the
+detected port in this command:
+
+```
+$ python3 -m esptool --chip esp32s3 --port /dev/cu.usbmodem1101 --baud 460800 \
+    --before default-reset --after hard-reset write-flash \
+    --flash-mode dio --flash-size 8MB --flash-freq 80m \
+    0x0 build/bootloader/bootloader.bin \
+    0x8000 build/partition_table/partition-table.bin \
+    0x1a000 build/ota_data_initial.bin \
+    0x20000 build/jade.bin
+```
+
+The addresses above intentionally omit NVS at `0xA000`, so the flashing
+command does not write it. Esptool verifies each image and hard-resets Jade at
+the end. After booting, open `Options → Settings → Games → Doom`.
+
+The app needs a contiguous 2 MiB PSRAM zone and a 96 KiB temporary startup
+stack. If Jade reports **Doom needs more RAM**, reboot it and try again. A
+generic `WRAPPED:0` is an assertion screen; when reporting one, include the
+preceding on-screen text and whether it happened while Doom was loading or
+after it was running.
 
 # Reproducible Build
 

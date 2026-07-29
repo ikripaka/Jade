@@ -53,15 +53,19 @@ development display.
 
 | Input | Default action |
 | --- | --- |
-| Left/right device buttons | Turn left/right |
+| One left/right device-button press | Turn left/right |
+| Two quick presses on the same side (Turn mode) | Move forward |
 | Front button | Open control overlay |
 | Overlay: Move | Left/right buttons become forward/back |
 | Overlay: Strafe | Left/right buttons become strafe left/right |
 | Overlay | Fire, Use, Enter, automap, resume, and exit |
 
-Each physical navigation click produces one Doom game-tic of that action. Use
-repeated left/right inputs to turn, move, or strafe; selecting Fire produces a
-complete trigger press rather than a UI-only action.
+Each physical navigation click produces one Doom game-tic of that action. In
+Turn mode, a single side click waits up to 300 ms to distinguish it from a
+double click; two quick presses become one forward step, while a single press
+becomes the requested turn. In the switched Move and Strafe modes, repeated
+left/right inputs act immediately. Selecting Fire produces a complete trigger
+press rather than a UI-only action.
 
 ## Memory and flash budget
 
@@ -73,6 +77,13 @@ allocation threshold also prefer PSRAM. Doom starts with a 2 MiB zone
 (`-mb 2`): a 4 MiB zone cannot be reserved alongside the running Jade firmware,
 while the E1M1 asset has been verified through startup and 70 game ticks at
 2 MiB.
+
+The Doom viewport buffer is released when the app exits, as are the input
+queues and managed Doom activities. This avoids accumulating GUI/frame
+allocations across repeated opens. DoomGeneric itself remains resident until
+reboot because it has no safe deinitialization API. If the viewport allocation
+cannot be made, Jade reports `Doom needs more RAM` rather than aborting at
+`malloc_ext.h:30`; reboot before retrying.
 
 With the reference asset used for the first build:
 
@@ -86,12 +97,25 @@ The image fits with roughly 372 KiB of flash capacity remaining. The generated
 WAD is input-specific; always rebuild and verify the final image after changing
 the source IWAD or port.
 
-## Validation and next step
+## Build and device workflow
+
+Create the local `doom1_jade.wad`, select `jade_v2 --dev --doom`, and build
+with `idf.py all && idf.py size` in the pinned `blockstream/jade_builder`
+container. The exact copy-and-paste Docker and host-flashing commands are in
+the repository [Doom app guide](../../../README.md#build-and-flash-on-a-jade-plus-development-device).
+Flash only the bootloader (`0x0`), partition table (`0x8000`), OTA data
+(`0x1a000`), and application (`0x20000`) partitions. Do not write the NVS
+partition at `0xA000`. If automatic flashing cannot connect, power the
+development device off and hold Select + Power for ten seconds; its blank
+screen indicates download mode.
+
+## Validation
 
 The source has been built with the pinned `blockstream/jade_builder` ESP-IDF
-container using `jade_v2 --dev --jtag --chess --doom`. The build first exposed
+container using `jade_v2 --dev --doom`. The build first exposed
 internal-DRAM overflow, then passed after moving the renderer's persistent
-arrays to PSRAM. The Games menu and Chess have been confirmed on an unlocked
-Jade Plus, while the first Doom launch needs a further smoke test after its
-stack-isolated startup revision. The acceptance test remains: enter Doom from
-the Games menu, observe E1M1, then exercise all controls.
+arrays to PSRAM. E1M1, the game controls, and one-tic input delivery have been
+confirmed on an unlocked Jade Plus. The continuing acceptance test is: enter
+Doom from the Games menu, observe E1M1, verify the new single/double
+side-button control scheme, switch to Move/Strafe, fire, use a door, and
+exit/reopen without an allocation error.
