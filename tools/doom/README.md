@@ -1,0 +1,23 @@
+# Preparing local Doom data for Jade
+
+The Jade source intentionally contains no IWAD.  If you have a valid Doom 1
+IWAD you are entitled to use, make a local Jade asset from it:
+
+```sh
+cc -std=c17 -Wall -Wextra -Werror tools/doom/strip_wad.c -o /tmp/jade-strip-wad
+/tmp/jade-strip-wad /path/to/DOOM1.WAD main/doom/doom1_jade.wad
+./tools/switch_to.sh jadev2 --doom
+```
+
+The generated WAD keeps the resources needed for E1M1: required patches,
+sprites, flats, and the E1M1 map block. It removes music, sound effects,
+demos, and all other maps. It is ignored by git. Run `idf.py build` after it
+exists: CMake embeds it into the optional Doom firmware image, where it is
+available to the engine as `doom1.wad` without a filesystem.
+
+The script prints the exact WAD size. The complete Jade Plus firmware must
+remain below its 4,024 KiB OTA application partition. With the reference Doom
+1 WAD used during development, this produces a 1.98 MiB asset and a 3.58 MiB
+firmware image. Treat those measurements as a guide, not a compatibility
+guarantee for a different input IWAD. Never commit or redistribute the
+generated file unless you have the rights to do so.

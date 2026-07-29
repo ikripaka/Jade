@@ -9,6 +9,7 @@ sdkconfig.old
 *.swp
 __pycache__
 main/autogen_lang.*
+main/doom/*.wad
 tools/bsdiff
 .idea/
 managed_components/

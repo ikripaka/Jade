@@ -1,0 +1,4 @@
+# Preserve the vendored DoomGeneric source exactly as imported, including its
+# historical whitespace. Jade-owned adapter files continue to use normal
+# whitespace checks.
+components/doomgeneric/** -whitespace

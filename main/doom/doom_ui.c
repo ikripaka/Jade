@@ -2,27 +2,451 @@
 #include "doom_ui.h"
 #ifdef CONFIG_DOOM_APP
 
+#include "doomgeneric.h"
+#include "doomkeys.h"
+#include "w_file_jade.h"
+
 #include "../button_events.h"
 #include "../gui.h"
+#include "../idletimer.h"
+#include "../jade_assert.h"
 #include "../ui.h"
+#include "../utils/malloc_ext.h"
 
-// This activity establishes the Jade lifetime and menu wiring before the
-// DoomGeneric core is imported. The next change replaces it with the playable
-// renderer while preserving this blocking-subflow contract.
+#include <esp_timer.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/queue.h>
+#include <freertos/task.h>
+
+#include <stdint.h>
+#include <string.h>
+
+// The engine retains its authentic 320x200 output.  The panel is intentionally
+// narrow: it leaves the playable viewport at the original 8:5 aspect ratio.
+#define DOOM_PANEL_WIDTH 48
+#define DOOM_VIEW_WIDTH (CONFIG_DISPLAY_WIDTH - DOOM_PANEL_WIDTH)
+#define DOOM_VIEW_HEIGHT CONFIG_DISPLAY_HEIGHT
+#define DOOM_MIN_TIMEOUT_SECS 900
+
+#if CONFIG_DISPLAY_WIDTH < 320 || CONFIG_DISPLAY_HEIGHT < 170
+#error "CONFIG_DOOM_APP requires the 320x170 Jade Plus display (or larger libjade/qemu display)."
+#endif
+
+typedef enum {
+    DOOM_CONTROL_TURN,
+    DOOM_CONTROL_MOVE,
+    DOOM_CONTROL_STRAFE,
+} doom_control_t;
+
+typedef struct {
+    int pressed;
+    unsigned char key;
+} doom_key_event_t;
+
+typedef struct {
+    gui_view_node_t* board;
+    gui_view_node_t* mode;
+    gui_view_node_t* action;
+    gui_view_node_t* help;
+} doom_nodes_t;
+
+static doom_nodes_t s_nodes;
+static Picture s_picture;
+static uint16_t* s_jade_frame;
+static QueueHandle_t s_raw_events;
+static QueueHandle_t s_key_events;
+static bool s_engine_created;
+static doom_control_t s_control = DOOM_CONTROL_TURN;
+
+// `idf_component_register(EMBED_FILES ...)` creates these symbols when a
+// developer has generated main/doom/doom1_jade.wad locally.  The data is not
+// versioned because it is game data, not Jade source code.
+#ifdef DOOM_JADE_HAS_IWAD
+extern const uint8_t doom_iwad_start[] asm("_binary_doom1_jade_wad_start");
+extern const uint8_t doom_iwad_end[] asm("_binary_doom1_jade_wad_end");
+#endif
+
+static void doom_enqueue_key(const unsigned char key)
+{
+    if (!s_key_events) return;
+
+    const doom_key_event_t down = { .pressed = 1, .key = key };
+    const doom_key_event_t up = { .pressed = 0, .key = key };
+    // Key presses are intentionally short.  DoomGeneric consumes the down and
+    // up events on successive tics, which makes each Jade click predictable.
+    (void)xQueueSend(s_key_events, &down, 0);
+    (void)xQueueSend(s_key_events, &up, 0);
+}
+
+static void doom_gui_event_handler(void* handler_arg, esp_event_base_t base, int32_t id, void* event_data)
+{
+    (void)handler_arg;
+    (void)base;
+    (void)event_data;
+
+    if (s_raw_events) {
+        (void)xQueueSend(s_raw_events, &id, 0);
+    }
+}
+
+static void doom_drain_raw_events(void)
+{
+    int32_t ignored;
+    while (s_raw_events && xQueueReceive(s_raw_events, &ignored, 0) == pdTRUE) {
+    }
+}
+
+static void doom_update_control_panel(void)
+{
+    switch (s_control) {
+    case DOOM_CONTROL_TURN:
+        gui_update_text(s_nodes.mode, "TURN");
+        gui_update_text(s_nodes.action, "L/R");
+        break;
+    case DOOM_CONTROL_MOVE:
+        gui_update_text(s_nodes.mode, "MOVE");
+        gui_update_text(s_nodes.action, "F/B");
+        break;
+    case DOOM_CONTROL_STRAFE:
+        gui_update_text(s_nodes.mode, "STRAFE");
+        gui_update_text(s_nodes.action, "L/R");
+        break;
+    }
+    gui_update_text(s_nodes.help, "F:CTL");
+}
+
+static gui_activity_t* make_doom_activity(void)
+{
+    gui_activity_t* const activity = gui_make_activity();
+    gui_view_node_t* hsplit;
+    gui_make_hsplit(&hsplit, GUI_SPLIT_ABSOLUTE, 2, DOOM_VIEW_WIDTH, DOOM_PANEL_WIDTH);
+    gui_set_parent(hsplit, activity->root_node);
+
+    gui_make_picture(&s_nodes.board, NULL);
+    gui_set_parent(s_nodes.board, hsplit);
+
+    gui_view_node_t* panel;
+    gui_make_vsplit(&panel, GUI_SPLIT_RELATIVE, 5, 20, 20, 20, 20, 20);
+    gui_set_parent(panel, hsplit);
+
+    gui_view_node_t* line;
+    gui_make_fill(&line, TFT_BLACK, FILL_PLAIN, panel);
+    gui_make_text_font(&s_nodes.mode, "TURN", TFT_WHITE, SMALL_FONT);
+    gui_set_align(s_nodes.mode, GUI_ALIGN_CENTER, GUI_ALIGN_MIDDLE);
+    gui_set_parent(s_nodes.mode, line);
+
+    gui_make_fill(&line, TFT_BLACK, FILL_PLAIN, panel);
+    gui_make_text_font(&s_nodes.action, "L/R", TFT_LIGHTGREY, SMALL_FONT);
+    gui_set_align(s_nodes.action, GUI_ALIGN_CENTER, GUI_ALIGN_MIDDLE);
+    gui_set_parent(s_nodes.action, line);
+
+    gui_view_node_t* text;
+    gui_make_fill(&line, TFT_BLACK, FILL_PLAIN, panel);
+    gui_make_text_font(&text, "CLICK", TFT_WHITE, SMALL_FONT);
+    gui_set_align(text, GUI_ALIGN_CENTER, GUI_ALIGN_MIDDLE);
+    gui_set_parent(text, line);
+
+    gui_make_fill(&line, TFT_BLACK, FILL_PLAIN, panel);
+    gui_make_text_font(&text, "FIRE", TFT_WHITE, SMALL_FONT);
+    gui_set_align(text, GUI_ALIGN_CENTER, GUI_ALIGN_MIDDLE);
+    gui_set_parent(text, line);
+
+    gui_make_fill(&line, TFT_BLACK, FILL_PLAIN, panel);
+    gui_make_text_font(&s_nodes.help, "F:CTL", TFT_LIGHTGREY, SMALL_FONT);
+    gui_set_align(s_nodes.help, GUI_ALIGN_CENTER, GUI_ALIGN_MIDDLE);
+    gui_set_parent(s_nodes.help, line);
+
+    return activity;
+}
+
+static gui_activity_t* make_doom_controls_activity(const uint8_t page)
+{
+    btn_data_t hdrbtns[] = { { .txt = "=", .font = JADE_SYMBOLS_16x16_FONT, .ev_id = BTN_DOOM_EXIT },
+        { .txt = NULL, .font = GUI_DEFAULT_FONT, .ev_id = GUI_BUTTON_EVENT_NONE } };
+
+    if (page == 0) {
+        btn_data_t buttons[] = { { .txt = "Turn (left/right)", .font = GUI_DEFAULT_FONT, .ev_id = BTN_DOOM_TURN },
+            { .txt = "Move (forward/back)", .font = GUI_DEFAULT_FONT, .ev_id = BTN_DOOM_MOVE },
+            { .txt = "Strafe (left/right)", .font = GUI_DEFAULT_FONT, .ev_id = BTN_DOOM_STRAFE },
+            { .txt = "More controls", .font = GUI_DEFAULT_FONT, .ev_id = BTN_DOOM_MORE } };
+        return make_menu_activity("Doom controls", hdrbtns, 2, buttons, 4);
+    }
+
+    if (page == 1) {
+        btn_data_t buttons[] = { { .txt = "Fire", .font = GUI_DEFAULT_FONT, .ev_id = BTN_DOOM_FIRE },
+            { .txt = "Use door / switch", .font = GUI_DEFAULT_FONT, .ev_id = BTN_DOOM_USE },
+            { .txt = "Confirm menu item", .font = GUI_DEFAULT_FONT, .ev_id = BTN_DOOM_MENU },
+            { .txt = "More controls", .font = GUI_DEFAULT_FONT, .ev_id = BTN_DOOM_MORE } };
+        return make_menu_activity("Doom actions", hdrbtns, 2, buttons, 4);
+    }
+
+    btn_data_t buttons[] = { { .txt = "Toggle automap", .font = GUI_DEFAULT_FONT, .ev_id = BTN_DOOM_MAP },
+        { .txt = "Resume", .font = GUI_DEFAULT_FONT, .ev_id = BTN_DOOM_RESUME },
+        { .txt = "Exit Doom", .font = GUI_DEFAULT_FONT, .ev_id = BTN_DOOM_EXIT },
+        { .txt = "Previous controls", .font = GUI_DEFAULT_FONT, .ev_id = BTN_DOOM_PREV } };
+    return make_menu_activity("Doom tools", hdrbtns, 2, buttons, 4);
+}
+
+// Returns true only when the player explicitly leaves Doom.
+static bool run_doom_controls(gui_activity_t* game_activity)
+{
+    uint8_t page = 0;
+
+    while (true) {
+        gui_activity_t* const controls = make_doom_controls_activity(page);
+        gui_set_current_activity(controls);
+
+        int32_t event_id = 0;
+        if (!gui_activity_wait_event(controls, GUI_BUTTON_EVENT, ESP_EVENT_ANY_ID, NULL, &event_id, NULL, 0)) {
+            continue;
+        }
+
+        switch (event_id) {
+        case BTN_DOOM_TURN:
+            s_control = DOOM_CONTROL_TURN;
+            gui_set_current_activity(game_activity);
+            doom_drain_raw_events();
+            return false;
+        case BTN_DOOM_MOVE:
+            s_control = DOOM_CONTROL_MOVE;
+            gui_set_current_activity(game_activity);
+            doom_drain_raw_events();
+            return false;
+        case BTN_DOOM_STRAFE:
+            s_control = DOOM_CONTROL_STRAFE;
+            gui_set_current_activity(game_activity);
+            doom_drain_raw_events();
+            return false;
+        case BTN_DOOM_FIRE:
+            doom_enqueue_key(KEY_FIRE);
+            gui_set_current_activity(game_activity);
+            doom_drain_raw_events();
+            return false;
+        case BTN_DOOM_USE:
+            doom_enqueue_key(KEY_USE);
+            gui_set_current_activity(game_activity);
+            doom_drain_raw_events();
+            return false;
+        case BTN_DOOM_MENU:
+            doom_enqueue_key(KEY_ENTER);
+            gui_set_current_activity(game_activity);
+            doom_drain_raw_events();
+            return false;
+        case BTN_DOOM_MAP:
+            doom_enqueue_key(KEY_TAB);
+            gui_set_current_activity(game_activity);
+            doom_drain_raw_events();
+            return false;
+        case BTN_DOOM_RESUME:
+            gui_set_current_activity(game_activity);
+            doom_drain_raw_events();
+            return false;
+        case BTN_DOOM_MORE:
+            page = page < 2 ? page + 1 : 0;
+            break;
+        case BTN_DOOM_PREV:
+            page = page > 0 ? page - 1 : 0;
+            break;
+        case BTN_DOOM_EXIT:
+            gui_set_current_activity(game_activity);
+            doom_drain_raw_events();
+            return true;
+        default:
+            break;
+        }
+    }
+}
+
+static void doom_handle_game_event(const int32_t event_id, gui_activity_t* game_activity, bool* running)
+{
+    JADE_ASSERT(running);
+
+    switch (event_id) {
+    case GUI_FRONT_CLICK_EVENT:
+        if (run_doom_controls(game_activity)) {
+            *running = false;
+        }
+        break;
+    case GUI_WHEEL_CLICK_EVENT:
+        doom_enqueue_key(KEY_FIRE);
+        break;
+    case GUI_WHEEL_LEFT_EVENT:
+        if (s_control == DOOM_CONTROL_TURN) {
+            doom_enqueue_key(KEY_LEFTARROW);
+        } else if (s_control == DOOM_CONTROL_MOVE) {
+            doom_enqueue_key(KEY_UPARROW);
+        } else {
+            doom_enqueue_key(KEY_STRAFE_L);
+        }
+        break;
+    case GUI_WHEEL_RIGHT_EVENT:
+        if (s_control == DOOM_CONTROL_TURN) {
+            doom_enqueue_key(KEY_RIGHTARROW);
+        } else if (s_control == DOOM_CONTROL_MOVE) {
+            doom_enqueue_key(KEY_DOWNARROW);
+        } else {
+            doom_enqueue_key(KEY_STRAFE_R);
+        }
+        break;
+    default:
+        break;
+    }
+}
+
+static void doom_ensure_buffers(void)
+{
+    if (!s_jade_frame) {
+        s_jade_frame = JADE_MALLOC_PREFER_SPIRAM(DOOM_VIEW_WIDTH * DOOM_VIEW_HEIGHT * sizeof(*s_jade_frame));
+        s_picture.data = s_jade_frame;
+        s_picture.width = DOOM_VIEW_WIDTH;
+        s_picture.height = DOOM_VIEW_HEIGHT;
+        s_picture.bytes_per_pixel = 2;
+    }
+
+    if (!s_raw_events) {
+        s_raw_events = xQueueCreate(16, sizeof(int32_t));
+        JADE_ASSERT(s_raw_events);
+    }
+    if (!s_key_events) {
+        s_key_events = xQueueCreate(32, sizeof(doom_key_event_t));
+        JADE_ASSERT(s_key_events);
+    }
+}
+
+// ---- DoomGeneric platform callbacks ---------------------------------------
+
+void DG_Init(void) { }
+
+void DG_DrawFrame(void)
+{
+    if (!DG_ScreenBuffer || !s_jade_frame || !s_nodes.board) return;
+
+    // i_video.c writes ordinary RGB565 after the -gfxmode rgb565 command-line
+    // option. Jade's display pipeline stores RGB565 bytes swapped, so convert
+    // while scaling. Nearest-neighbour scaling preserves Doom's pixels and
+    // costs only 46,240 16-bit reads per frame on the ESP32-S3.
+    const uint16_t* const source = (const uint16_t*)DG_ScreenBuffer;
+    for (uint16_t y = 0; y < DOOM_VIEW_HEIGHT; ++y) {
+        const uint16_t source_y = (uint32_t)y * 200 / DOOM_VIEW_HEIGHT;
+        uint16_t* const destination = s_jade_frame + (size_t)y * DOOM_VIEW_WIDTH;
+        for (uint16_t x = 0; x < DOOM_VIEW_WIDTH; ++x) {
+            const uint16_t source_x = (uint32_t)x * 320 / DOOM_VIEW_WIDTH;
+            const uint16_t pixel = source[(size_t)source_y * 320 + source_x];
+            destination[x] = (uint16_t)((pixel >> 8) | (pixel << 8));
+        }
+    }
+
+    gui_update_picture(s_nodes.board, &s_picture, false);
+}
+
+void DG_SleepMs(uint32_t ms)
+{
+    const TickType_t ticks = pdMS_TO_TICKS(ms);
+    if (ticks) {
+        vTaskDelay(ticks);
+    } else {
+        taskYIELD();
+    }
+}
+
+uint32_t DG_GetTicksMs(void)
+{
+    return (uint32_t)(esp_timer_get_time() / 1000);
+}
+
+int DG_GetKey(int* pressed, unsigned char* key)
+{
+    doom_key_event_t event;
+    if (!s_key_events || xQueueReceive(s_key_events, &event, 0) != pdTRUE) {
+        return 0;
+    }
+
+    *pressed = event.pressed;
+    *key = event.key;
+    return 1;
+}
+
+void DG_SetWindowTitle(const char* title)
+{
+    (void)title;
+}
+
+static void doom_show_missing_iwad(void)
+{
+    btn_data_t hdrbtns[] = { { .txt = "=", .font = JADE_SYMBOLS_16x16_FONT, .ev_id = BTN_SETTINGS_GAMES_EXIT },
+        { .txt = NULL, .font = GUI_DEFAULT_FONT, .ev_id = GUI_BUTTON_EVENT_NONE } };
+    btn_data_t buttons[] = { { .txt = "Generate doom1_jade.wad first", .font = GUI_DEFAULT_FONT,
+        .ev_id = BTN_SETTINGS_GAMES_EXIT } };
+    gui_activity_t* const activity = make_menu_activity("Doom data missing", hdrbtns, 2, buttons, 1);
+    gui_set_current_activity(activity);
+    gui_activity_wait_event(activity, GUI_BUTTON_EVENT, BTN_SETTINGS_GAMES_EXIT, NULL, NULL, NULL, 0);
+}
+
 void doom_ui_run(void)
 {
     gui_activity_t* const previous = gui_current_activity();
-    btn_data_t hdrbtns[] = { { .txt = "=", .font = JADE_SYMBOLS_16x16_FONT, .ev_id = BTN_SETTINGS_GAMES_EXIT },
-        { .txt = NULL, .font = GUI_DEFAULT_FONT, .ev_id = GUI_BUTTON_EVENT_NONE } };
-    btn_data_t menubtns[] = { { .txt = "Doom engine loading", .font = GUI_DEFAULT_FONT, .ev_id = BTN_SETTINGS_GAMES_EXIT } };
-    gui_activity_t* const activity = make_menu_activity("Doom", hdrbtns, 2, menubtns, 1);
 
-    gui_set_current_activity(activity);
-    gui_activity_wait_event(activity, GUI_BUTTON_EVENT, BTN_SETTINGS_GAMES_EXIT, NULL, NULL, NULL, 0);
-
+#ifndef DOOM_JADE_HAS_IWAD
+    doom_show_missing_iwad();
     if (previous) {
         gui_set_current_activity(previous);
     }
+    return;
+#else
+    doom_ensure_buffers();
+    doom_drain_raw_events();
+
+    gui_activity_t* const game_activity = make_doom_activity();
+    gui_activity_register_event(game_activity, GUI_EVENT, ESP_EVENT_ANY_ID, doom_gui_event_handler, NULL);
+    gui_set_current_activity(game_activity);
+    doom_update_control_panel();
+    gui_update_picture(s_nodes.board, &s_picture, false);
+
+    idletimer_set_min_timeout_secs(DOOM_MIN_TIMEOUT_SECS);
+
+    if (!s_engine_created) {
+        doomgeneric_jade_set_iwad(doom_iwad_start, (size_t)(doom_iwad_end - doom_iwad_start));
+        static char arg0[] = "doom";
+        static char arg1[] = "-iwad";
+        static char arg2[] = "doom1.wad";
+        static char arg3[] = "-warp";
+        static char arg4[] = "1";
+        static char arg5[] = "1";
+        static char arg6[] = "-skill";
+        static char arg7[] = "2";
+        static char arg8[] = "-mb";
+        static char arg9[] = "4";
+        static char arg10[] = "-gfxmode";
+        static char arg11[] = "rgb565";
+        static char arg12[] = "-nosound";
+        static char arg13[] = "-nomusic";
+        char* argv[] = { arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10, arg11, arg12,
+            arg13 };
+
+        doomgeneric_Create((int)(sizeof(argv) / sizeof(argv[0])), argv);
+        s_engine_created = true;
+    }
+
+    bool running = true;
+    while (running) {
+        int32_t event_id;
+        while (xQueueReceive(s_raw_events, &event_id, 0) == pdTRUE) {
+            doom_handle_game_event(event_id, game_activity, &running);
+        }
+        if (running) {
+            doomgeneric_Tick();
+        }
+    }
+
+    // DoomGeneric has no safe reinitialisation API.  Keep its session resident
+    // and permit reopening it later in this boot, rather than leaking a second
+    // 4 MiB zone allocation.  Detach this activity before restoring Jade UI.
+    gui_clear_picture(s_nodes.board);
+    idletimer_set_min_timeout_secs(0);
+    if (previous) {
+        gui_set_current_activity(previous);
+    }
+#endif
 }
 
 #endif // CONFIG_DOOM_APP

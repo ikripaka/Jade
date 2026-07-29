@@ -1,0 +1,76 @@
+# Doom app for Jade Plus — Design
+
+**Status:** firmware build verified; first device smoke test pending.
+
+**Target:** a personal, unlocked Jade Plus development device. This is an
+optional toy application, not an upstream Jade feature and not wallet software.
+
+## Scope
+
+The app is available at `Options → Settings → Games → Doom` when
+`CONFIG_DOOM_APP=y`. It starts Doom 1 E1M1 at Hurt Me Plenty, without sound or
+music. Its purpose is a compact, playable Doom proof of concept that behaves
+like the adjacent chess app: normal Jade activity, standard input events, and
+the usual firmware build/flash workflow.
+
+The initial version deliberately does not support a full campaign, saves,
+networking, audio, or a safe engine teardown. Leaving Doom returns to Jade's
+dashboard, but keeps the single engine session resident until the device is
+rebooted; opening it again resumes that session.
+
+## Engine and assets
+
+`components/doomgeneric/` vendors DoomGeneric (GPL-2.0-or-later) from the local
+reference checkout. Jade implements its six `DG_*` callbacks in
+`main/doom/doom_ui.c`, advancing the engine one tick at a time from the normal
+Jade activity loop.
+
+The source tree ships no IWAD. `tools/doom/strip_wad.c` takes a Doom 1 IWAD the
+owner is entitled to use and makes `main/doom/doom1_jade.wad`, a git-ignored
+input to the local build. The tool retains E1M1 and only the sprites/flats
+needed there; it strips music, sound effects, demos, and other maps. The WAD is
+embedded into the firmware, where `w_file_jade.c` exposes it as an in-memory
+IWAD rather than a host filesystem file.
+
+## Display and controls
+
+The native DoomGeneric framebuffer is 320×200 RGB565. Jade nearest-neighbour
+scales it to a 272×170 viewport, leaving 48 pixels for a control panel. The
+build rejects displays below 320×170, so use Jade Plus or a matching larger
+development display.
+
+| Input | Default action |
+| --- | --- |
+| Left/right device buttons | Turn left/right |
+| Front button | Open control overlay |
+| Overlay: Move | Left/right buttons become forward/back |
+| Overlay: Strafe | Left/right buttons become strafe left/right |
+| Overlay | Fire, Use, Enter, automap, resume, and exit |
+
+## Memory and flash budget
+
+Jade Plus's standard partition table has two 4,024 KiB OTA application slots.
+The renderer's large persistent arrays (`visplanes`, `openings`, and the view
+angle lookup) carry `EXT_RAM_BSS_ATTR`, placing them in Jade Plus PSRAM instead
+of internal DRAM. Dynamic Doom allocations larger than the ESP-IDF internal
+allocation threshold also prefer PSRAM.
+
+With the reference asset used for the first build:
+
+| Item | Measurement |
+| --- | ---: |
+| Generated E1M1 WAD | 2,079,694 bytes (1.98 MiB) |
+| Final Jade image | 3,748,624 bytes (3.58 MiB) |
+| OTA application slot | 4,120,576 bytes (4,024 KiB) |
+
+The image fits with roughly 372 KiB of flash capacity remaining. The generated
+WAD is input-specific; always rebuild and verify the final image after changing
+the source IWAD or port.
+
+## Validation and next step
+
+The source has been built with the pinned `blockstream/jade_builder` ESP-IDF
+container using `jade_v2 --dev --jtag --chess --doom`. The build first exposed
+internal-DRAM overflow, then passed after moving the renderer's persistent
+arrays to PSRAM. The remaining validation is physical: flash an unlocked Jade
+Plus, enter Doom from the Games menu, observe E1M1, and exercise all controls.

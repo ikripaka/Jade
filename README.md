@@ -1,11 +1,11 @@
 # Jade Firmware Development
 
 **This is an unofficial fork of [Blockstream/Jade](https://github.com/Blockstream/Jade),
-not affiliated with or endorsed by Blockstream.** It adds an optional
-[chess app](#chess-app) that is off by default. With the app disabled -- which is
-the default -- builds follow upstream; every change is gated behind
-`CONFIG_CHESS_APP`. For anything other than playing with the chess app, use
-upstream.
+not affiliated with or endorsed by Blockstream.** It adds optional
+[chess](#chess-app) and [Doom](#doom-app) apps, both off by default. With the
+apps disabled -- the default -- builds follow upstream; every change is gated
+behind `CONFIG_CHESS_APP` or `CONFIG_DOOM_APP`. For anything other than
+experimenting with the games, use upstream.
 
 * DO NOT ATTEMPT TO BUILD/FLASH WITH OFFICIAL BLOCKSTREAM JADE HARDWARE UNITS
 
@@ -405,12 +405,42 @@ tests, and full games driven through the state machine's public API. It also
 compiles every chess source with esp-idf's own warning flags, since the firmware
 builds `-Werror=all`.
 
+# Doom app
+
+This fork also includes a deliberately small, local Doom 1 proof of concept.
+It is **off by default**, appears at `Options → Settings → Games → Doom`, and
+is intended only for an unlocked development Jade Plus or a DIY board. It is
+not wallet software: do not enable it on a device holding funds.
+
+The port uses DoomGeneric's original renderer at 320×200, scales it to Jade
+Plus's 272×170 play area, and draws a narrow control panel alongside it. The
+front button opens the in-game control overlay; the two side buttons turn by
+default. In the overlay, select `Move` or `Strafe` to change what the side
+buttons do; it also contains Fire, Use, automap, and exit actions. Sound and
+music are intentionally disabled in this first version.
+
+No Doom game data is included. Before building, create a local single-level
+asset from a Doom 1 IWAD you are entitled to use:
+
+```
+$ cc -std=c17 -Wall -Wextra -Werror tools/doom/strip_wad.c -o /tmp/jade-strip-wad
+$ /tmp/jade-strip-wad /path/to/DOOM1.WAD main/doom/doom1_jade.wad
+$ ./tools/switch_to.sh jade_v2 --dev --jtag --chess --doom
+$ idf.py all
+```
+
+`main/doom/doom1_jade.wad` is generated, ignored by git, and embedded directly
+into this personal firmware image. It retains E1M1 only, so this is not a
+complete Doom 1 campaign. See [the asset-tool notes](./tools/doom/README.md)
+and [the port design](./docs/superpowers/specs/2026-07-29-doom-app-design.md)
+for constraints and implementation details.
+
 # Reproducible Build
 
 See [REPRODUCIBLE.md](./REPRODUCIBLE.md) for instructions on locally reproducing the official Blockstream Jade firmware images (minus the Blockstream signature block).
 
-**NOTE**: enabling the chess app changes the firmware binary, so a build with
-`--chess` will not reproduce the official images.
+**NOTE**: enabling either game changes the firmware binary, so a build with
+`--chess` or `--doom` will not reproduce the official images.
 
 # DIY
 

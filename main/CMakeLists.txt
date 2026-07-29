@@ -32,6 +32,13 @@ endif()
 
 if(CONFIG_DOOM_APP)
     set(doomdir "doom")
+    set(doomincludedir "${PROJECT_DIR}/components/doomgeneric/doomgeneric")
+    list(APPEND extra_priv_requires "doomgeneric")
+    set(doom_iwad_file ${PROJECT_DIR}/main/doom/doom1_jade.wad)
+    if(EXISTS "${doom_iwad_file}")
+        list(APPEND doom_embed_files ${doom_iwad_file})
+        set(doom_iwad_embedded TRUE)
+    endif()
 endif()
 
 if(CONFIG_AMALGAMATED_BUILD)
@@ -62,10 +69,11 @@ idf_component_register(SRC_DIRS "."
                           "${usbdir}"
                           "${chessdir}"
                           "${doomdir}"
+                          "${doomincludedir}"
                           "${wallydirs}"
                           "${secpdir}"
         PRIV_REQUIRES assets libwally-core libsodium esp32-rotary-encoder esp32-quirc bootloader_support app_update nvs_flash bt autogenlang cbor esp_netif esp32_bsdiff esp32_deflate nghttp esp32_bc-ur driver mbedtls http_parser esp_hw_support efuse esp_eth esp_http_server esp_lcd usb vfs app_trace spi_flash google-otpauth-migrate ${extra_priv_requires}
-        EMBED_FILES ${PROJECT_DIR}/pinserver_public_key.pub ${logo_files} ${qemu_display_file})
+        EMBED_FILES ${PROJECT_DIR}/pinserver_public_key.pub ${logo_files} ${qemu_display_file} ${doom_embed_files})
 
 if(CONFIG_ETH_USE_OPENETH)
     if (CONFIG_HAS_CAMERA)
@@ -98,3 +106,7 @@ list(APPEND link_options "-Wl,--wrap=abort")
 idf_build_set_property(LINK_OPTIONS "${link_options}" APPEND)
 
 target_compile_options(${COMPONENT_LIB} PRIVATE -Werror=unused-result)
+
+if(doom_iwad_embedded)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE DOOM_JADE_HAS_IWAD=1)
+endif()
